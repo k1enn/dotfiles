@@ -1,18 +1,14 @@
 return {
   {
-    "olimorris/onedarkpro.nvim",
+    "aktersnurra/no-clown-fiesta.nvim",
     opts = {
-      highlights = {
-        LineNr = { bg = "NONE" },
-        CursorLineNr = { bg = "NONE" },
-        SignColumn = { bg = "NONE" },
-      },
+      transparent = true,
     },
   },
   {
     "LazyVim/LazyVim",
     opts = {
-      colorscheme = "onedark",
+      colorscheme = "no-clown-fiesta",
     },
   },
 }

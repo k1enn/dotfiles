@@ -7,6 +7,7 @@ return {
       },
     },
     window = {
+      position = "right",
       mappings = {},
     },
     event_handlers = {
