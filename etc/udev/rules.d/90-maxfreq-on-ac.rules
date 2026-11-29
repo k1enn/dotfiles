@@ -1,0 +1,2 @@
+# amd_pstate does not restore scaling_max_freq when ppd turns boost back on, so restore it after boost is 1 on every core ($$ = literal $ in udev)
+SUBSYSTEM=="power_supply", KERNEL=="ACAD", ATTR{online}=="1", RUN+="/bin/sh -c 'for i in $$(seq 25); do grep -q 0 /sys/devices/system/cpu/cpufreq/policy*/boost || break; sleep 0.2; done; for p in /sys/devices/system/cpu/cpufreq/policy*; do cat $$p/cpuinfo_max_freq > $$p/scaling_max_freq; done'"
