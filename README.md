@@ -46,8 +46,6 @@ stow .
 |-----|--------|
 | `MOD+Return` | Terminal (foot) |
 | `MOD+Space` | App launcher (fuzzel) |
-| `MOD+Shift+~` | Scratchpad terminal |
-| `MOD+grave` | Toggle scratchpad tag (9) |
 | `MOD+O` | Monitor menu |
 | `MOD+Shift+V` | Clipboard history picker |
 | `MOD+Shift+S` | Region screenshot → clipboard |
