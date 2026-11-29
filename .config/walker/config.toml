@@ -1,0 +1,7 @@
+theme = "dwl"
+# dwl only gives keyboard to layer surfaces asking exclusive focus
+force_keyboard_focus = true
+
+[providers]
+# GNOME style: apps + files + calc in 1 search (files alone: prefix "/")
+default = ["desktopapplications", "files", "calc"]
