@@ -152,7 +152,6 @@ typedef struct {
 	uint32_t tags;
 	int isfloating, isurgent, isfullscreen;
 	uint32_t resize; /* configure serial of a pending resize */
-	struct wl_list link_temp; /* simple_scratchpad: membership in a scratchpad slot */
 } Client;
 
 typedef struct {
@@ -272,6 +271,11 @@ typedef struct {
 	struct wl_listener destroy;
 } SessionLock;
 
+typedef struct {
+	struct wl_listener destroy;
+	struct wlr_surface *surface;
+} SurfaceTree;
+
 /* function declarations */
 static void applybounds(Client *c, struct wlr_box *bbox);
 static void applyrules(Client *c);
@@ -311,6 +315,7 @@ static void createpopup(struct wl_listener *listener, void *data);
 static void cursorconstrain(struct wlr_pointer_constraint_v1 *constraint);
 static void cursorframe(struct wl_listener *listener, void *data);
 static void cursorwarptohint(void);
+static void cursorwarpto(struct wlr_box *b);
 static void destroydecoration(struct wl_listener *listener, void *data);
 static void destroydragicon(struct wl_listener *listener, void *data);
 static void destroyidleinhibitor(struct wl_listener *listener, void *data);
@@ -320,6 +325,7 @@ static void destroylocksurface(struct wl_listener *listener, void *data);
 static void destroynotify(struct wl_listener *listener, void *data);
 static void destroypointerconstraint(struct wl_listener *listener, void *data);
 static void destroysessionlock(struct wl_listener *listener, void *data);
+static void destroysurfacetree(struct wl_listener *listener, void *data);
 static void destroykeyboardgroup(struct wl_listener *listener, void *data);
 static Monitor *dirtomon(enum wlr_direction dir);
 static void drawbar(Monitor *m);
@@ -369,6 +375,7 @@ static void setmfact(const Arg *arg);
 static void setmon(Client *c, Monitor *m, uint32_t newtags);
 static void setpsel(struct wl_listener *listener, void *data);
 static void setsel(struct wl_listener *listener, void *data);
+static struct wlr_scene_tree *setsurfacetree(struct wlr_surface *surface, struct wlr_scene_tree *tree);
 static void setup(void);
 static void spawn(const Arg *arg);
 static void startdrag(struct wl_listener *listener, void *data);
@@ -382,9 +389,6 @@ static void togglebar(const Arg *arg);
 static void togglefloating(const Arg *arg);
 static void togglefullscreen(const Arg *arg);
 static void togglegaps(const Arg *arg);
-static void addscratchpad(const Arg *arg);
-static void togglescratchpad(const Arg *arg);
-static void removescratchpad(const Arg *arg);
 static void toggletag(const Arg *arg);
 static void toggleview(const Arg *arg);
 static void unlocksession(struct wl_listener *listener, void *data);
@@ -535,12 +539,6 @@ static struct wlr_xwayland *xwayland;
 
 /* attempt to encapsulate suck into one file */
 #include "client.h"
-
-/* simple_scratchpad: per-slot client lists + visibility, included impl */
-static struct wl_list scratchpad_clients[SCRATCHPAD_COUNT];
-static int scratchpad_visible[SCRATCHPAD_COUNT];
-static int scratchpad_sel = 0;
-#include "simple_scratchpad.c"
 
 #define TAGCOUNT (LENGTH(tags))
 
@@ -1136,8 +1134,8 @@ commitpopup(struct wl_listener *listener, void *data)
 	type = toplevel_from_wlr_surface(popup->base->surface, &c, &l);
 	if (!popup->parent || type < 0)
 		return;
-	popup->base->surface->data = wlr_scene_xdg_surface_create(
-			popup->parent->data, popup->base);
+	setsurfacetree(popup->base->surface, wlr_scene_xdg_surface_create(
+			popup->parent->data, popup->base));
 	if ((l && !l->mon) || (c && !c->mon)) {
 		wlr_xdg_popup_destroy(popup);
 		return;
@@ -1257,8 +1255,8 @@ createlocksurface(struct wl_listener *listener, void *data)
 	SessionLock *lock = wl_container_of(listener, lock, new_surface);
 	struct wlr_session_lock_surface_v1 *lock_surface = data;
 	Monitor *m = lock_surface->output->data;
-	struct wlr_scene_tree *scene_tree = lock_surface->surface->data
-			= wlr_scene_subsurface_tree_create(lock->scene, lock_surface->surface);
+	struct wlr_scene_tree *scene_tree = setsurfacetree(lock_surface->surface,
+			wlr_scene_subsurface_tree_create(lock->scene, lock_surface->surface));
 	m->lock_surface = lock_surface;
 
 	wlr_scene_node_set_position(&scene_tree->node, m->m.x, m->m.y);
@@ -1496,6 +1494,15 @@ cursorwarptohint(void)
 }
 
 void
+cursorwarpto(struct wlr_box *b)
+{
+	if (warpcursor && !wlr_box_contains_point(b, cursor->x, cursor->y)) {
+		wlr_cursor_warp_closest(cursor, NULL, b->x + b->width / 2.0, b->y + b->height / 2.0);
+		motionnotify(0, NULL, 0, 0, 0, 0);
+	}
+}
+
+void
 destroydecoration(struct wl_listener *listener, void *data)
 {
 	Client *c = wl_container_of(listener, c, destroy_decoration);
@@ -1535,6 +1542,7 @@ destroylayersurfacenotify(struct wl_listener *listener, void *data)
 	wl_list_remove(&l->surface_commit.link);
 	wlr_scene_node_destroy(&l->scene->node);
 	wlr_scene_node_destroy(&l->popups->node);
+	l->layer_surface->surface->data = NULL; /* see unmapnotify() */
 	free(l);
 }
 
@@ -1586,20 +1594,10 @@ void
 destroynotify(struct wl_listener *listener, void *data)
 {
 	/* Called when the xdg_toplevel is destroyed. */
-	Client *sc, *c = wl_container_of(listener, c, destroy);
+	Client *c = wl_container_of(listener, c, destroy);
 	wl_list_remove(&c->destroy.link);
 	wl_list_remove(&c->set_title.link);
 	wl_list_remove(&c->fullscreen.link);
-	/* simple_scratchpad: drop a destroyed client from any slot it was in */
-	for (int i = 0; i < SCRATCHPAD_COUNT; i++) {
-		wl_list_for_each(sc, &scratchpad_clients[i], link_temp) {
-			if (sc == c) {
-				wl_list_remove(&c->link_temp);
-				goto scratchpad_destroy_done;
-			}
-		}
-	}
-scratchpad_destroy_done:;
 #ifdef XWAYLAND
 	if (c->type != XDGShell) {
 		wl_list_remove(&c->activate.link);
@@ -1637,6 +1635,15 @@ destroysessionlock(struct wl_listener *listener, void *data)
 {
 	SessionLock *lock = wl_container_of(listener, lock, destroy);
 	destroylock(lock, 0);
+}
+
+void
+destroysurfacetree(struct wl_listener *listener, void *data)
+{
+	SurfaceTree *st = wl_container_of(listener, st, destroy);
+	st->surface->data = NULL;
+	wl_list_remove(&st->destroy.link);
+	free(st);
 }
 
 void
@@ -1806,6 +1813,7 @@ focusclient(Client *c, int lift)
 
 	/* Change cursor surface */
 	motionnotify(0, NULL, 0, 0, 0, 0);
+	cursorwarpto(&c->geom);
 
 	/* Have a client, so focus its top-level wlr_surface */
 	client_notify_enter(client_surface(c), wlr_seat_get_keyboard(seat));
@@ -1824,6 +1832,7 @@ focusmon(const Arg *arg)
 		while (!selmon->wlr_output->enabled && i++ < nmons);
 	}
 	focusclient(focustop(selmon), 1);
+	cursorwarpto(&selmon->w); /* empty monitor: still bring the pointer over */
 }
 
 void
@@ -2649,23 +2658,11 @@ setcursorshape(struct wl_listener *listener, void *data)
 void
 setfloating(Client *c, int floating)
 {
-	Client *sc, *p = client_get_parent(c);
+	Client *p = client_get_parent(c);
 	c->isfloating = floating;
 	/* If in floating layout do not change the client's layer */
 	if (!c->mon || !client_surface(c)->mapped || !c->mon->lt[c->mon->sellt]->arrange)
 		return;
-	/* simple_scratchpad: unfloating removes a client from its slot */
-	if (!floating) {
-		for (int i = 0; i < SCRATCHPAD_COUNT; i++) {
-			wl_list_for_each(sc, &scratchpad_clients[i], link_temp) {
-				if (sc == c) {
-					wl_list_remove(&c->link_temp);
-					goto scratchpad_float_done;
-				}
-			}
-		}
-scratchpad_float_done:;
-	}
 	wlr_scene_node_reparent(&c->scene->node, layers[c->isfullscreen ||
 			(p && p->isfullscreen) ? LyrFS
 			: c->isfloating ? LyrFloat : LyrTile]);
@@ -2768,6 +2765,17 @@ setsel(struct wl_listener *listener, void *data)
 	 */
 	struct wlr_seat_request_set_selection_event *event = data;
 	wlr_seat_set_selection(seat, event->source, event->serial);
+}
+
+struct wlr_scene_tree *
+setsurfacetree(struct wlr_surface *surface, struct wlr_scene_tree *tree)
+{
+	/* For trees wlroots destroys on its own: clear surface->data with them,
+	 * the surface can live on with an idle inhibitor (checkidleinhibitor) */
+	SurfaceTree *st = ecalloc(1, sizeof(*st));
+	st->surface = surface;
+	LISTEN(&tree->node.events.destroy, &st->destroy, destroysurfacetree);
+	return surface->data = tree;
 }
 
 /* ---- IME relay (shortcut: no candidate popup surfaces, fine for unikey/bamboo; add if using CJK) ---- */
@@ -3058,11 +3066,6 @@ setup(void)
 	 */
 	wl_list_init(&clients);
 	wl_list_init(&fstack);
-	/* simple_scratchpad: init each slot's client list, start visible */
-	for (int j = 0; j < SCRATCHPAD_COUNT; j++) {
-		wl_list_init(&scratchpad_clients[j]);
-		scratchpad_visible[j] = 1;
-	}
 
 	xdg_shell = wlr_xdg_shell_create(dpy, 6);
 	wl_signal_add(&xdg_shell->events.new_toplevel, &new_xdg_toplevel);
@@ -3474,6 +3477,8 @@ unmapnotify(struct wl_listener *listener, void *data)
 	}
 
 	wlr_scene_node_destroy(&c->scene->node);
+	/* surface can outlive the unmap with an idle inhibitor still on it */
+	client_surface(c)->data = NULL;
 	drawbars();
 	motionnotify(0, NULL, 0, 0, 0, 0);
 }
@@ -3535,7 +3540,7 @@ updatemons(struct wl_listener *listener, void *data)
 		wlr_scene_node_set_position(&m->fullscreen_bg->node, m->m.x, m->m.y);
 		wlr_scene_rect_set_size(m->fullscreen_bg, m->m.width, m->m.height);
 
-		if (m->lock_surface) {
+		if (m->lock_surface && m->lock_surface->surface->data) {
 			struct wlr_scene_tree *scene_tree = m->lock_surface->surface->data;
 			wlr_scene_node_set_position(&scene_tree->node, m->m.x, m->m.y);
 			wlr_session_lock_surface_v1_configure(m->lock_surface, m->m.width, m->m.height);

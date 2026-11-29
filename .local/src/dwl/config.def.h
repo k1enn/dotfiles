@@ -5,6 +5,7 @@
                         (hex & 0xFF) / 255.0f }
 /* appearance */
 static const int sloppyfocus               = 1;  /* focus follows mouse */
+static const int warpcursor                = 1;  /* warp pointer to window focused by keyboard */
 static const int bypass_surface_visibility = 0;  /* 1 means idle inhibitors will disable idle tracking even if it's surface isn't visible  */
 static const int smartgaps                 = 0;  /* 1 means no outer gap when there is only one window */
 static int gaps                            = 1;  /* 1 means gaps between windows are added */
@@ -13,13 +14,13 @@ static const unsigned int borderpx         = 2;  /* border pixel of windows */
 static const int showbar                   = 1; /* 0 means no bar */
 static const int topbar                    = 1; /* 0 means bottom bar */
 static const char *fonts[]                 = {"JetBrainsMono Nerd Font Mono:style=Bold:size=15"};
-static const float rootcolor[]             = COLOR(0x020202ff);
+static const float rootcolor[]             = COLOR(0x222222ff);
 /* This conforms to the xdg-protocol. Set the alpha to zero to restore the old behavior */
 static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
 static uint32_t colors[][3]                = {
 	/*               fg          bg          border    */
-	[SchemeNorm] = { 0xc2c2c2ff, 0x030303ff, 0x060606ff },
-	[SchemeSel]  = { 0x030303ff, 0xd3d3d3ff, 0xd3d3d3ff },
+	[SchemeNorm] = { 0xbbbbbbff, 0x222222ff, 0x444444ff },
+	[SchemeSel]  = { 0xeeeeeeff, 0x005577ff, 0x005577ff },
 	[SchemeUrg]  = { 0,          0,          0x770000ff },
 };
 
@@ -29,14 +30,12 @@ static char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9" };
 /* logging */
 static int log_level = WLR_ERROR;
 
-#define SCRATCHPAD_COUNT 1   /* simple_scratchpad: number of scratchpad slots */
 
 static const Rule rules[] = {
 	/* app_id             title       tags mask     isfloating   monitor */
 	{ "Gimp_EXAMPLE",     NULL,       0,            1,           -1 }, /* Start on currently visible tags floating, not tiled */
 	{ "firefox_EXAMPLE",  NULL,       1 << 8,       0,           -1 }, /* Start on ONLY tag "9" */
 	/* floating terminal: spawned centered with MODKEY+n (centered via alwayscenter) */
-	{ "floatterm",        NULL,       0,            1,           -1 },
 	/* wl-mirror window floats so the monitor-menu mirror option behaves */
 	{ "at.yrlf.wl_mirror",NULL,       0,            1,           -1 },
 	/* file pickers (zed, browsers, etc. via xdg-desktop-portal-gtk) */
@@ -135,29 +134,26 @@ static const enum libinput_config_tap_button_map button_map = LIBINPUT_CONFIG_TA
 
 /* commands */
 static const char *termcmd[]    = { "foot", NULL };
-static const char *menucmd[]    = { "fuzzel", NULL };
-static const char *floattermcmd[]= { "foot", "--app-id=floatterm", NULL };
+static const char *menucmd[]    = { "walker", NULL };
 static const char *monitorcmd[] = { "monitor-menu.sh", NULL };
 static const char *powercmd[]   = { "power-menu.sh", NULL };
 static const char *refreshcmd[] = { "refresh-menu.sh", NULL };
+/* session menu: reboot / shutdown (deps: fuzzel, systemd) */
+static const char *sessioncmd[] = { "/bin/sh", "-c", "case $(printf 'Reboot\\nShutdown' | fuzzel --dmenu -p 'Session: ') in Reboot) systemctl reboot;; Shutdown) systemctl poweroff;; esac", NULL };
 /* clipboard history: cliphist + fuzzel picker (deps: cliphist, wl-clipboard, fuzzel) */
-static const char *clipcmd[]    = { "/bin/sh", "-c", "cliphist list | fuzzel --dmenu | cliphist decode | wl-copy", NULL };
+static const char *clipcmd[]    = { "/bin/sh", "-c", "sel=$(cliphist list | fuzzel --dmenu) && printf '%s\\n' \"$sel\" | cliphist decode | wl-copy", NULL };
 /* region screenshot to clipboard (deps: grim, slurp, wl-clipboard) */
 static const char *shotcmd[]    = { "/bin/sh", "-c", "grim -g \"$(slurp)\" - | wl-copy", NULL };
 
 static const Key keys[] = {
 	/* Note that Shift changes certain key codes: 2 -> at, etc. */
 	/* modifier                  key                  function          argument */
-	/* --- custom: clipboard / screenshot / scratchpad / monitor --- */
+	/* --- custom: clipboard / screenshot / monitor --- */
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_V,           spawn,            {.v = clipcmd} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_S,           spawn,            {.v = shotcmd} },
-	/* simple_scratchpad: Shift+z capture focused win, z remove, grave toggle show/hide */
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_z,           addscratchpad,    {0} },
-	{ MODKEY,                    XKB_KEY_z,           removescratchpad, {0} },
-	{ MODKEY,                    XKB_KEY_grave,       togglescratchpad, {0} },
-	{ MODKEY,                    XKB_KEY_n,           spawn,            {.v = floattermcmd} },
 	{ MODKEY,                    XKB_KEY_a,           spawn,            {.v = powercmd} },
 	{ MODKEY,                    XKB_KEY_r,           spawn,            {.v = refreshcmd} },
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_Escape, spawn,      {.v = sessioncmd} },
 	{ MODKEY,                    XKB_KEY_o,           spawn,            {.v = monitorcmd} },
 	{ MODKEY,					 XKB_KEY_Return,      spawn,            {.v = termcmd} },
 	{ MODKEY,                    XKB_KEY_b,           togglebar,        {0} },

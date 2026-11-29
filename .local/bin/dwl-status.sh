@@ -44,13 +44,12 @@ bat() {
 }
 
 net() {
-	command -v nmcli >/dev/null 2>&1 || return
-	line=$(nmcli -t -f TYPE,STATE,CONNECTION device status 2>/dev/null \
-		| awk -F: '$2=="connected" && ($1=="ethernet"||$1=="wifi"){print;exit}')
-	if [ -z "$line" ]; then printf '%s' "$I_NONET"; return; fi
-	type=${line%%:*}
-	conn=${line##*:}
-	if [ "$type" = ethernet ]; then printf '%s' "$I_ETH"; else printf '%s %s' "$I_WIFI" "$conn"; fi
+	# NM owns ethernet, iwd owns wlan0 standalone (NM leaves it unmanaged)
+	if nmcli -t -f TYPE,STATE device status 2>/dev/null | grep -qx 'ethernet:connected'; then
+		printf '%s' "$I_ETH"; return
+	fi
+	ssid=$(iw dev wlan0 link 2>/dev/null | sed -n 's/^[[:space:]]*SSID: //p')
+	if [ -n "$ssid" ]; then printf '%s %s' "$I_WIFI" "$ssid"; else printf '%s' "$I_NONET"; fi
 }
 
 vol() {
@@ -102,9 +101,10 @@ caf() {
 # Toggle auto lock. Single owner of the swayidle cmd (autostart calls this too).
 idle_toggle() {
 	pkill -x swayidle && return
-	# Idle: lock at 5min, lock before sleep (deps: swayidle, swaylock)
+	# Idle: lock at 5min, screen off 30s later, lock before sleep (deps: swayidle, swaylock, wlopm)
 	swayidle -w \
 		timeout 300 'swaylock -f -c 000000' \
+		timeout 330 'wlopm --off "*"' resume 'wlopm --on "*"' \
 		before-sleep 'swaylock -f -c 000000' >/dev/null 2>&1 &
 }
 
@@ -126,11 +126,7 @@ build() {
 
 # --- click actions (run via: dwl-status.sh click <signal> <button>) ---
 net_click() {
-	if command -v nm-connection-editor >/dev/null 2>&1; then
-		nm-connection-editor &
-	elif command -v nmtui >/dev/null 2>&1; then
-		foot -e nmtui &
-	fi
+	foot -e impala &
 }
 
 vol_click() {
