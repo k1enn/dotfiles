@@ -1,0 +1,53 @@
+#!/usr/bin/python3
+# org.freedesktop.FileManager1 stand-in: replies at once, then forwards the call to Nautilus.
+# Why: xdg-desktop-portal 1.22 freezes while it waits for ShowItems, and a cold Nautilus
+# waits for portal settings during startup, so both hang 25 s ("show in folder" in browsers).
+# Activated by ~/.local/share/dbus-1/services/org.freedesktop.FileManager1.service.
+# While Nautilus runs it owns the name itself and this script is not involved.
+from gi.repository import Gio, GLib
+
+IFACE = "org.freedesktop.FileManager1"
+PATH = "/org/freedesktop/FileManager1"
+ARGS = "<arg type='as' direction='in'/><arg type='s' direction='in'/>"
+XML = (
+    f"<node><interface name='{IFACE}'>"
+    + "".join(f"<method name='{m}'>{ARGS}</method>" for m in ("ShowFolders", "ShowItems", "ShowItemProperties"))
+    + "</interface></node>"
+)
+
+loop = GLib.MainLoop()
+pending = 0
+
+
+def forwarded(conn, res):
+    global pending
+    try:
+        conn.call_finish(res)
+    except GLib.Error as e:
+        print(e.message)  # journal
+    pending -= 1
+    if not pending:
+        loop.quit()
+
+
+def on_call(conn, sender, path, iface, method, params, invocation):
+    global pending
+    invocation.return_value(None)
+    pending += 1
+    # Nautilus exports this same object under its own bus name; the call D-Bus activates it
+    conn.call("org.gnome.Nautilus", PATH, IFACE, method, params, None, Gio.DBusCallFlags.NONE, -1, None, forwarded)
+
+
+def on_bus(conn, name):
+    conn.register_object(PATH, Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], on_call, None, None)
+
+
+def idle_check():
+    if not pending:
+        loop.quit()  # activated without a call (name probe): do not linger
+    return bool(pending)
+
+
+Gio.bus_own_name(Gio.BusType.SESSION, IFACE, Gio.BusNameOwnerFlags.NONE, on_bus, None, lambda *a: loop.quit())
+GLib.timeout_add_seconds(10, idle_check)
+loop.run()

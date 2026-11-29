@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.freedesktop.FileManager1
+# Overrides the Nautilus copy in /usr/share, see filemanager1-proxy for why
+Exec=/bin/sh -c 'exec "$HOME/.local/bin/filemanager1-proxy"'
