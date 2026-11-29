@@ -1,4 +1,5 @@
 [global]
+    frame_color = "#444444"
     monitor = 0
     follow = mouse
     width = 340
@@ -12,7 +13,6 @@
     padding = 10
     horizontal_padding = 12
     frame_width = 1
-    frame_color = "#D3D3D3"
     gap_size = 6
     separator_color = frame
     font = JetBrainsMono Nerd Font 14
@@ -43,17 +43,17 @@
     script = ~/.config/dunst/play-sound.sh
 
 [urgency_low]
-    background = "#030303"
-    foreground = "#C2C2C2"
+    foreground = "#BBBBBB"
+    background = "#222222"
     timeout = 5
 
 [urgency_normal]
-    background = "#030303"
-    foreground = "#D3D3D3"
+    foreground = "#EEEEEE"
+    background = "#222222"
     timeout = 8
 
 [urgency_critical]
-    background = "#030303"
-    foreground = "#D3D3D3"
-    frame_color = "#770000"
+    frame_color = "#FF0000"
+    foreground = "#EEEEEE"
+    background = "#222222"
     timeout = 0
