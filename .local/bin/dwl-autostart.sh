@@ -3,7 +3,7 @@
 
 # Export wayland env to the user D-Bus + systemd --user so portals (screencast) work
 dbus-update-activation-environment --systemd \
-	WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP 2>/dev/null
+  WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP 2>/dev/null
 # dbus-update-activation-environment only fixes FUTURE activations. If the portal
 # stack was already socket-activated at login (stale env, no WAYLAND_DISPLAY) OBS
 # would talk to those and screencast fails. Restart them so they re-inherit the
@@ -16,16 +16,16 @@ systemctl --user restart xdg-desktop-portal xdg-desktop-portal-wlr 2>/dev/null |
 # auto-unlocked by PAM at login (see README); this is the fallback start so the
 # daemon at least exists. dep: gnome-keyring
 if ! pgrep -f gnome-keyring-daemon >/dev/null; then
-	eval "$(gnome-keyring-daemon --start --components=secrets,ssh,pkcs11 2>/dev/null)"
-	export SSH_AUTH_SOCK
-	dbus-update-activation-environment --systemd SSH_AUTH_SOCK 2>/dev/null
+  eval "$(gnome-keyring-daemon --start --components=secrets,ssh,pkcs11 2>/dev/null)"
+  export SSH_AUTH_SOCK
+  dbus-update-activation-environment --systemd SSH_AUTH_SOCK 2>/dev/null
 fi
 
 # Polkit authentication agent: without it the session has nothing to authorize
 # privileged actions, so mounting a drive (udisks2) — which Thunar does on open
 # — fails or nags. Pair with the no-password mount rule in README. dep: polkit-gnome
-pgrep -f polkit-gnome-authentication-agent-1 >/dev/null \
-	|| /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
+pgrep -f polkit-gnome-authentication-agent-1 >/dev/null ||
+  /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
 
 # Scale 1 (sharp text) -> enlarge GTK fonts 1.25x
 gsettings set org.gnome.desktop.interface text-scaling-factor 1.25
@@ -37,12 +37,24 @@ fcitx5 -d -r &
 # Idle auto lock (swayidle cmd lives in dwl-status.sh idle_toggle; MODKEY+Shift+c toggles)
 pgrep -x swayidle >/dev/null || dwl-status.sh click 8
 
+# Power: 60 Hz + dim on battery, 144 Hz on AC (see dwl-power-watch.sh)
+# restart, not start-if-missing: a watcher from the previous session holds a stale env
+pkill -f dwl-power-watch.sh; dwl-power-watch.sh &
+
 # Notifications
-pgrep -x dunst >/dev/null || dunst &
+# restart, not start-if-missing: a dunst from the previous dwl session hangs on the dead compositor
+systemctl --user restart dunst.service
 
 # Clipboard history (text + images) -> cliphist store; pick with MODKEY+v (see config.h)
-wl-paste --type text  --watch cliphist store &
+wl-paste --type text --watch cliphist store &
 wl-paste --type image --watch cliphist store &
+# Copy notification (replaces previous one via stack tag; no sound, see dunst/play-sound.sh)
+wl-paste --type text --watch bash -c 's=$(head -c 400 | tr "\n" " "); notify-send -a clipboard -t 1500 -h string:x-dunst-stack-tag:clip "Copied" "${s:0:80}"' &
+wl-paste --type image --watch sh -c 'cat >/dev/null; notify-send -a clipboard -t 1500 -h string:x-dunst-stack-tag:clip "Copied" "image"' &
+
+# Launcher: elephant backend + walker service (fast open on MODKEY+space)
+pkill -x elephant; elephant &
+pkill -x walker; walker --gapplication-service &
 
 # Wallpaper
-swaybg -i "$HOME/Pictures/wallpapers/a_black_and_white_image_of_a_zombie.jpeg" -m fill &
+# swaybg -i "$HOME/Pictures/wallpapers/a_black_and_white_image_of_a_zombie.jpeg" -m fill &
