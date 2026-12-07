@@ -217,6 +217,13 @@ static const Key keys[] = {
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_c,           spawn,           SHCMD("dwl-status.sh click 8") },
 	/* hotkey cheatsheet, pick one to run it (dep: fuzzel) */
 	{ MODKEY,                    XKB_KEY_slash,       spawn,           SHCMD("hotkeys-menu.sh") },
+	/* ASUS style Fn row on Alt (deps: asusctl, notify-send, swaylock) */
+	{ WLR_MODIFIER_ALT,          XKB_KEY_F4,          spawn,           SHCMD("asusctl aura effect --next-mode") },
+	{ WLR_MODIFIER_ALT,          XKB_KEY_F5,          spawn,           SHCMD("asusctl profile next && notify-send 'Power profile' \"$(asusctl profile get | grep -oE 'Quiet|Balanced|Performance' | head -1)\"") },
+	{ WLR_MODIFIER_ALT,          XKB_KEY_F6,          spawn,           {.v = shotcmd} },
+	{ WLR_MODIFIER_ALT,          XKB_KEY_F9,          spawn,           {.v = monitorcmd} },
+	{ WLR_MODIFIER_ALT,          XKB_KEY_F10,         toggletouchpad,  {0} },
+	{ WLR_MODIFIER_ALT,          XKB_KEY_F11,         spawn,           SHCMD("swaylock -f -c 000000 && systemctl suspend") },
 };
 
 static const Button buttons[] = {
