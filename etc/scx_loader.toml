@@ -1,0 +1,3 @@
+# Start scx_lavd at boot: desktop latency first
+default_sched = "scx_lavd"
+default_mode = "Auto"
