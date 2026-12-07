@@ -389,6 +389,7 @@ static void togglebar(const Arg *arg);
 static void togglefloating(const Arg *arg);
 static void togglefullscreen(const Arg *arg);
 static void togglegaps(const Arg *arg);
+static void toggletouchpad(const Arg *arg);
 static void toggletag(const Arg *arg);
 static void toggleview(const Arg *arg);
 static void unlocksession(struct wl_listener *listener, void *data);
@@ -449,6 +450,7 @@ static struct wlr_relative_pointer_manager_v1 *relative_pointer_mgr;
 static struct wlr_pointer_constraint_v1 *active_constraint;
 
 static struct wlr_cursor *cursor;
+static struct libinput_device *touchpad_dev; /* ref held: stays valid after unplug, calls then do nothing */
 static struct wlr_xcursor_manager *cursor_mgr;
 
 static struct wlr_scene_rect *root_bg;
@@ -824,10 +826,20 @@ buttonpress(struct wl_listener *listener, void *data)
 		if (!c && !exclusive_focus &&
 			(node = wlr_scene_node_at(&layers[LyrBottom]->node, cursor->x, cursor->y, NULL, NULL)) &&
 			(buffer = wlr_scene_buffer_from_node(node)) && buffer == selmon->scene_buffer) {
+			uint32_t vis = selmon->tagset[selmon->seltags];
+			Client *oc;
+			wl_list_for_each(oc, &clients, link)
+				if (oc->mon == selmon)
+					vis |= oc->tags;
 			cx = (cursor->x - selmon->m.x) * selmon->wlr_output->scale;
-			do
+			/* same visible set as drawbar: occupied or selected tags */
+			for (; i < LENGTH(tags); i++) {
+				if (!(vis & 1 << i))
+					continue;
 				x += TEXTW(selmon, tags[i]);
-			while (cx >= x && ++i < LENGTH(tags));
+				if (cx < x)
+					break;
+			}
 			if (i < LENGTH(tags)) {
 				click = ClkTagBar;
 				arg.ui = 1 << i;
@@ -1399,6 +1411,11 @@ createpointer(struct wlr_pointer *pointer)
 	if (wlr_input_device_is_libinput(&pointer->base)
 			&& (device = wlr_libinput_get_device_handle(&pointer->base))) {
 		touchpad = libinput_device_config_tap_get_finger_count(device) > 0;
+		if (touchpad) {
+			if (touchpad_dev)
+				libinput_device_unref(touchpad_dev);
+			touchpad_dev = libinput_device_ref(device);
+		}
 
 		if (libinput_device_config_tap_get_finger_count(device)) {
 			libinput_device_config_tap_set_enabled(device, tap_to_click);
@@ -1706,6 +1723,9 @@ drawbar(Monitor *m)
 	x = 0;
 	c = focustop(m);
 	for (i = 0; i < LENGTH(tags); i++) {
+		/* hide vacant tags unless selected */
+		if (!((occ | m->tagset[m->seltags]) & 1 << i))
+			continue;
 		w = TEXTW(m, tags[i]);
 		drwl_setscheme(m->drw, colors[m->tagset[m->seltags] & 1 << i ? SchemeSel : SchemeNorm]);
 		drwl_text(m->drw, x, 0, w, m->b.height, m->lrpad / 2, tags[i], urg & 1 << i);
@@ -3383,6 +3403,17 @@ togglegaps(const Arg *arg)
 {
 	selmon->gaps = !selmon->gaps;
 	arrange(selmon);
+}
+
+void
+toggletouchpad(const Arg *arg)
+{
+	if (touchpad_dev)
+		libinput_device_config_send_events_set_mode(touchpad_dev,
+			libinput_device_config_send_events_get_mode(touchpad_dev)
+				== LIBINPUT_CONFIG_SEND_EVENTS_DISABLED
+				? LIBINPUT_CONFIG_SEND_EVENTS_ENABLED
+				: LIBINPUT_CONFIG_SEND_EVENTS_DISABLED);
 }
 
 void
