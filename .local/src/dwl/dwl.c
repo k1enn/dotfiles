@@ -3546,6 +3546,9 @@ updatemons(struct wl_listener *listener, void *data)
 			wlr_session_lock_surface_v1_configure(m->lock_surface, m->m.width, m->m.height);
 		}
 
+		/* Bar visibility/height must be settled before layout: an output woken by
+		 * wlopm still has the bar node hidden from when it was disabled */
+		updatebar(m);
 		/* Calculate the effective monitor geometry to use for clients */
 		arrangelayers(m);
 		/* Don't move clients to the left output when plugging monitors */
