@@ -1,0 +1,2 @@
+# dwl has no upstream rule, so it inherits greetd Launcher type (nice 16, io idle)
+{ "name": "dwl", "type": "LowLatency_RT" }
