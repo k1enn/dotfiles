@@ -57,4 +57,4 @@ pkill -x elephant; elephant &
 pkill -x walker; walker --gapplication-service &
 
 # Wallpaper
-# swaybg -i "$HOME/Pictures/wallpapers/a_black_and_white_image_of_a_zombie.jpeg" -m fill &
+swaybg -i "$HOME/Pictures/wallpapers/linus.png" -m fill &

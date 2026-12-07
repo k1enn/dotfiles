@@ -189,4 +189,14 @@ mkdir -p "$HOME/.cache"
 echo $$ > "$PIDFILE"
 # `:` noop just interrupts the wait; the loop then rebuilds once (no double build).
 trap : USR1
+# fcitx5 toggles via its own hotkey (and per window), so the bar can't see it:
+# poll the 4ms fcitx5-remote at 0.2s and nudge the feed on change. Exits with the feed.
+command -v fcitx5-remote >/dev/null 2>&1 && (
+	p=$(fcitx5-remote 2>/dev/null)
+	while kill -0 $$ 2>/dev/null; do
+		s=$(fcitx5-remote 2>/dev/null)
+		[ "$s" != "$p" ] && { p=$s; kill -USR1 $$; }
+		sleep 0.2
+	done
+) &
 while :; do build; sleep 2 & wait; done
