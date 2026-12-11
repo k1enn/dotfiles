@@ -1,0 +1,259 @@
+{
+  "env": {
+    "CLAUDE_CODE_DISABLE_SHIP": "1",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:8787/w/claude",
+    "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL": "1",
+    "ENABLE_TOOL_SEARCH": "auto",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION": "caveman-auto[1m]",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME": "Auto",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION": "Caveman pick model + effort each turn. Hard ask, big brain. Easy ask, save rocks.",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION_SUPPORTED_CAPABILITIES": "effort,max_effort,xhigh_effort,thinking,adaptive_thinking,interleaved_thinking"
+  },
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "model": "opus",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rtk hook claude"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/k1en/.caveman/bin/caveman-proxy' native-hook claude --adapter '/usr/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/usr/bin/node' '/usr/bin/caveman' shrink-hook",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/k1en/.local/share/caveman-blocks/bin/caveman-blocks hook --harness claude",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/k1en/.caveman/bin/caveman-proxy' native-hook claude --adapter '/usr/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "aws agent-toolkit update-skill --hook --agent claude-code --no-cli-auto-prompt || true",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/k1en/.caveman/bin/caveman-proxy' native-hook claude --adapter '/usr/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/k1en/.caveman/bin/caveman-proxy' native-hook claude --adapter '/usr/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/k1en/.caveman/bin/caveman-proxy' native-hook claude --adapter '/usr/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/k1en/.caveman/bin/caveman-proxy' native-hook claude --adapter '/usr/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/k1en/.caveman/bin/caveman-proxy' native-hook claude --adapter '/usr/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/k1en/.caveman/bin/caveman-proxy' native-hook claude --adapter '/usr/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/k1en/.caveman/bin/caveman-proxy' native-hook claude --adapter '/usr/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "notify-send -a \"Claude Code\" -i /home/k1en/.claude/claude-icon.png \"Claude Code\" \"Done\" -u low; pw-play --volume=0.6 /usr/share/sounds/freedesktop/stereo/dialog-information.oga"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/k1en/.caveman/bin/caveman-proxy' native-hook claude --adapter '/usr/lib/node_modules/@caveman-ai/cli/dist/native-hook-fast.js' --node '/usr/bin/node'",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -r .message | xargs -0 notify-send -a \"Claude Code\" -i /home/k1en/.claude/claude-icon.png \"Claude Code\"; pw-play --volume=2.5 /usr/share/sounds/freedesktop/stereo/message-new-instant.oga"
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "~/.claude/statusline.sh"
+  },
+  "enabledPlugins": {
+    "ponytail@ponytail": true,
+    "clangd-lsp@claude-plugins-official": true,
+    "mattpocock-skills@claude-plugins-official": true
+  },
+  "extraKnownMarketplaces": {
+    "ponytail": {
+      "source": {
+        "source": "github",
+        "repo": "DietrichGebert/ponytail"
+      }
+    },
+    "humanizer": {
+      "source": {
+        "source": "github",
+        "repo": "blader/humanizer"
+      }
+    },
+    "cursor-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "cursor/plugins"
+      }
+    }
+  },
+  "modelSettings": {
+    "claude-fable-5-1": {
+      "autoCompactWindow": 700000
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "high",
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-5-5": {
+      "effortLevel": "high",
+      "autoCompactWindow": 1000000
+    },
+    "claude-sonnet-5-5": {
+      "effortLevel": "medium",
+      "autoCompactWindow": 1000000
+    },
+    "claude-haiku-5-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-sonnet-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-fable-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-4-8": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-4-7": {
+      "autoCompactWindow": 1000000
+    }
+  },
+  "pluginConfigs": {
+    "ponytail@ponytail": {
+      "options": {
+        "ledger": true,
+        "sendNames": true
+      }
+    }
+  },
+  "skipWorkflowUsageWarning": true,
+  "theme": "dark"
+}

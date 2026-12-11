@@ -379,7 +379,9 @@ static struct wlr_scene_tree *setsurfacetree(struct wlr_surface *surface, struct
 static void setup(void);
 static void spawn(const Arg *arg);
 static void startdrag(struct wl_listener *listener, void *data);
+static int statusat(double cx);
 static void statuscmd(const Arg *arg);
+static void statusrun(const char *action, int sig, int btn);
 static int statusin(int fd, unsigned int mask, void *data);
 static int keyfifoin(int fd, unsigned int mask, void *data);
 static void tag(const Arg *arg);
@@ -477,6 +479,7 @@ static Monitor *selmon;
 static char stext[256];     /* clean status text, drawn in the bar */
 static char rawstext[256];  /* raw status w/ per-block signal bytes, for click routing */
 static int statussig;       /* signal of the status block last clicked (0 = none) */
+static int hoversig;        /* signal of the status block under the pointer (0 = none) */
 static struct wl_event_source *status_event_source;
 static char keyfifo[256];
 
@@ -846,24 +849,8 @@ buttonpress(struct wl_listener *listener, void *data)
 			} else if (cx < x + TEXTW(selmon, selmon->ltsymbol))
 				click = ClkLtSymbol;
 			else if (cx > selmon->b.width - (TEXTW(selmon, stext) - selmon->lrpad + 2)) {
-				char *st, *ss, sc;
-				/* walk rawstext (signal bytes delimit blocks); the byte
-				 * preceding the segment the cursor sits in is statussig */
 				click = ClkStatus;
-				statussig = 0;
-				x = selmon->b.width - (TEXTW(selmon, stext) - selmon->lrpad + 2);
-				for (st = ss = rawstext; *ss && cx >= x; ss++) {
-					if ((unsigned char)*ss < ' ') {
-						sc = *ss;
-						*ss = '\0';
-						x += TEXTW(selmon, st) - selmon->lrpad;
-						*ss = sc;
-						st = ss + 1;
-						if (x >= cx)
-							break;
-						statussig = sc;
-					}
-				}
+				statussig = statusat(cx);
 			} else
 				click = ClkTitle;
 		}
@@ -2325,6 +2312,18 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 	if (!surface && !seat->drag)
 		wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
 
+	/* status drawer: tell the feed when the hovered block changes (0 = left) */
+	{
+		struct wlr_scene_node *node;
+		struct wlr_scene_buffer *buffer;
+		int hs = 0;
+		if (!locked && selmon && (node = wlr_scene_node_at(&layers[LyrBottom]->node, cursor->x, cursor->y, NULL, NULL)) &&
+				(buffer = wlr_scene_buffer_from_node(node)) && buffer == selmon->scene_buffer)
+			hs = statusat((cursor->x - selmon->m.x) * selmon->wlr_output->scale);
+		if (hs != hoversig)
+			statusrun("hover", hoversig = hs, 0);
+	}
+
 	pointerfocus(c, surface, sx, sy, time);
 }
 
@@ -3291,21 +3290,52 @@ keyfifoin(int fd, unsigned int mask, void *data)
 
 /* run dwl-status.sh in "click" mode with the clicked block's signal and the
  * mouse button (1=left, 2=middle, 3=right); the script maps these to actions. */
+int
+statusat(double cx)
+{
+	/* walk rawstext (signal bytes delimit blocks); the byte preceding the
+	 * segment at bar x cx is its signal, 0 if cx is left of the status */
+	char *st, *ss, sc;
+	int sig = 0;
+	unsigned int x = selmon->b.width - (TEXTW(selmon, stext) - selmon->lrpad + 2);
+
+	if (cx <= x)
+		return 0;
+	for (st = ss = rawstext; *ss && cx >= x; ss++) {
+		if ((unsigned char)*ss < ' ') {
+			sc = *ss;
+			*ss = '\0';
+			x += TEXTW(selmon, st) - selmon->lrpad;
+			*ss = sc;
+			st = ss + 1;
+			if (x >= cx)
+				break;
+			sig = sc;
+		}
+	}
+	return sig;
+}
+
 void
 statuscmd(const Arg *arg)
 {
-	char sig[4], btn[4];
+	if (statussig)
+		statusrun("click", statussig, arg->i);
+}
 
-	if (statussig == 0)
-		return;
-	snprintf(sig, sizeof sig, "%d", statussig);
-	snprintf(btn, sizeof btn, "%d", arg->i);
+void
+statusrun(const char *action, int sig, int btn)
+{
+	char s[4], b[4];
+
+	snprintf(s, sizeof s, "%d", sig);
+	snprintf(b, sizeof b, "%d", btn);
 	if (fork() == 0) {
 		close(STDIN_FILENO);
 		open("/dev/null", O_RDWR);
 		dup2(STDERR_FILENO, STDOUT_FILENO);
 		setsid();
-		execlp("dwl-status.sh", "dwl-status.sh", "click", sig, btn, (char *)NULL);
+		execlp("dwl-status.sh", "dwl-status.sh", action, s, b, (char *)NULL);
 		die("dwl: execlp dwl-status.sh failed:");
 	}
 }

@@ -135,7 +135,6 @@ gst-plugin-va
 gst-plugins-ugly
 gst-thumbnailers
 gvfs
-gvfs-afc
 gvfs-dnssd
 gvfs-goa
 gvfs-gphoto2

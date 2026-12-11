@@ -2,3 +2,6 @@
 /.config/Cursor
 autostart/
 .omc/
+.claude/.credentials.json
+.claude/settings.local.json
+.claude/projects/
