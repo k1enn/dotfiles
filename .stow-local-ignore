@@ -2,3 +2,7 @@
 \.config/rofi/\.current_wallpaper
 .git
 ^/etc
+^/CLAUDE\.md
+^/GLOSSARY\.md
+^/docs
+^/\.claude/settings\.json

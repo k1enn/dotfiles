@@ -49,7 +49,8 @@ systemctl --user restart dunst.service
 wl-paste --type text --watch cliphist store &
 wl-paste --type image --watch cliphist store &
 # Copy notification (replaces previous one via stack tag; no sound, see dunst/play-sound.sh)
-wl-paste --type text --watch bash -c 's=$(head -c 400 | tr "\n" " "); notify-send -a clipboard -t 1500 -h string:x-dunst-stack-tag:clip "Copied" "${s:0:80}"' &
+# empty check: the watcher fires once at login with an empty selection
+wl-paste --type text --watch bash -c 's=$(head -c 400 | tr "\n" " "); [ -n "$s" ] && notify-send -a clipboard -t 1500 -h string:x-dunst-stack-tag:clip "Copied" "${s:0:80}"' &
 wl-paste --type image --watch sh -c 'cat >/dev/null; notify-send -a clipboard -t 1500 -h string:x-dunst-stack-tag:clip "Copied" "image"' &
 
 # Launcher: elephant backend + walker service (fast open on MODKEY+space)

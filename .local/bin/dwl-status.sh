@@ -1,6 +1,7 @@
 #!/bin/sh
 # dwl status bar feed. One line per tick -> dwl reads stdin into stext.
 # Items: battery | network | volume | power-profile | refresh | ime | caffeine | date-time
+# Hovering volume, power-profile or ime opens an inline drawer of direct choices.
 # Each component prints nothing if its source/tool is absent, so the bar
 # degrades gracefully on machines missing a given tool.
 #
@@ -14,12 +15,13 @@
 
 PIDFILE="$HOME/.cache/dwl-status.pid"
 PROFILE_CACHE="$HOME/.cache/dwl-profile"
+DRAWER="$HOME/.cache/dwl-drawer"  # block whose hover drawer is open (vol|pp|ime), empty = none
 
 # --- icons (Nerd Font: md range only; fa glyphs are absent post-NFv3 remap) ---
 I_BAT_CHG="󰂄"; I_BAT_FULL="󰁹"; I_BAT_75="󰂀"
 I_BAT_50="󰁾";  I_BAT_25="󰁻";  I_BAT_EMP="󰂎"
 I_ETH="󰈀";  I_WIFI="󰤨";     I_NONET="󰤭"
-I_VOL="󰕾"; I_VOL_MUTE="󰝟"
+I_VOL="󰕾"; I_VOL_MUTE="󰝟"; I_VOL_DN="󰝞"; I_VOL_UP="󰝝"
 I_PROF="󰓅"; I_HZ="󰍹"
 I_CLK="󰥔"; I_IME="󰌌"; I_CAF="󰅶"
 
@@ -112,14 +114,23 @@ clk() {
 	printf '%s %s' "$I_CLK" "$(date '+%d/%m/%y %H:%M')"
 }
 
+# Hover drawers: options drawn left of the block (status is right aligned, so
+# the hovered label stays under the cursor). Each option has its own signal
+# (11..18; 10 is skipped, it is newline and would cut the line).
+drawer_vol() { printf '%s%s %s%s %s%s ' "$(sigbyte 11)" "$I_VOL_MUTE" "$(sigbyte 12)" "$I_VOL_DN" "$(sigbyte 13)" "$I_VOL_UP"; }
+drawer_pp()  { printf '%sQ %sB %sP ' "$(sigbyte 14)" "$(sigbyte 15)" "$(sigbyte 16)"; }
+drawer_ime() { printf '%sEN %sVI ' "$(sigbyte 17)" "$(sigbyte 18)"; }
+
 build() {
-	out=
+	out=; d=$(cat "$DRAWER" 2>/dev/null)
 	# "func:signal" — signal byte lets clicks route back to the right block
 	for spec in bat:1 net:2 vol:3 pp:4 refresh:5 ime:7 caf:8 clk:6; do
 		f=${spec%%:*}; sig=${spec##*:}
 		s=$($f)
 		[ -n "$s" ] || continue
-		out="${out}${out:+  }$(sigbyte "$sig")$s"
+		out="${out}${out:+  }"
+		[ "$f" = "$d" ] && out="${out}$(drawer_$f)"
+		out="${out}$(sigbyte "$sig")$s"
 	done
 	printf '%s\n' "$out"
 }
@@ -137,14 +148,17 @@ vol_click() {
 	esac
 }
 
-pp_click() {
+pp_set() {
 	command -v asusctl >/dev/null 2>&1 || return
+	asusctl profile set "$1" 2>/dev/null && printf '%s' "$1" > "$PROFILE_CACHE"
+}
+
+pp_click() {
 	case $(pp_current) in
-		Quiet)    next=Balanced ;;
-		Balanced) next=Performance ;;
-		*)        next=Quiet ;;
+		Quiet)    pp_set Balanced ;;
+		Balanced) pp_set Performance ;;
+		*)        pp_set Quiet ;;
 	esac
-	asusctl profile set "$next" 2>/dev/null && printf '%s' "$next" > "$PROFILE_CACHE"
 }
 
 refresh_click() {
@@ -163,6 +177,22 @@ refresh_click() {
 	[ -n "$next" ] && wlr-randr --output "$out" --mode "${res}@${next}" 2>/dev/null
 }
 
+nudge() { kill -USR1 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; }
+
+# dwl runs `hover <signal>` when the hovered block changes (0 = pointer left)
+if [ "$1" = hover ]; then
+	case $2 in
+		3|11|12|13) d=vol ;;
+		4|14|15|16) d=pp ;;
+		7|17|18)    d=ime ;;
+		*)          d= ;;
+	esac
+	[ "$d" = "$(cat "$DRAWER" 2>/dev/null)" ] && exit 0
+	printf '%s' "$d" > "$DRAWER"
+	nudge
+	exit 0
+fi
+
 if [ "$1" = click ]; then
 	case $2 in
 		2) net_click ;;
@@ -171,10 +201,17 @@ if [ "$1" = click ]; then
 		5) refresh_click ;;
 		7) fcitx5-remote -t ;;
 		8) idle_toggle ;;
+		11) pamixer -t ;;
+		12) pamixer -d 5 ;;
+		13) pamixer -i 5 ;;
+		14) pp_set Quiet ;;
+		15) pp_set Balanced ;;
+		16) pp_set Performance ;;
+		17) fcitx5-remote -c ;;
+		18) fcitx5-remote -o ;;
 		# 1 (battery) and 6 (clock) are display-only
 	esac
-	# nudge the running feed so the bar reflects the change immediately
-	kill -USR1 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null
+	nudge  # so the bar reflects the change immediately
 	exit 0
 fi
 
@@ -187,6 +224,7 @@ fi
 # resolves the same pidfile regardless of its environment.
 mkdir -p "$HOME/.cache"
 echo $$ > "$PIDFILE"
+: > "$DRAWER"  # a drawer left open by a previous session must not stick
 # `:` noop just interrupts the wait; the loop then rebuilds once (no double build).
 trap : USR1
 # fcitx5 toggles via its own hotkey (and per window), so the bar can't see it:
@@ -199,4 +237,5 @@ command -v fcitx5-remote >/dev/null 2>&1 && (
 		sleep 0.2
 	done
 ) &
-while :; do build; sleep 2 & wait; done
+# wait $! only: bare `wait` also blocks on the fcitx poller above, which never exits
+while :; do build; sleep 2 & wait $!; done

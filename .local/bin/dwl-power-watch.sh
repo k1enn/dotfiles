@@ -2,8 +2,9 @@
 # Power: follow the charger. Started by dwl-autostart.sh.
 # Battery -> 60 Hz, panel overdrive off, kbd light off, dim to 40%. AC -> 144 Hz, overdrive on, old brightness back.
 # deps: upower, wlr-randr, brightnessctl, asusctl
-# shortcut: output and modes are hardcoded for the TUF A15 panel, derive them from wlr-randr if this runs on another machine
-out=eDP-2
+# shortcut: modes are hardcoded for the TUF A15 panel, derive them from wlr-randr if this runs on another machine
+# panel name flips between eDP-1 and eDP-2 across boots (GPU probe order), so look it up
+out=$(wlr-randr | awk '/^eDP/{print $1; exit}')
 
 last=
 # upower prints a banner line at start, so the first pass applies the current state.
