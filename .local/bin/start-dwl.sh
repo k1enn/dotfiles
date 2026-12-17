@@ -14,11 +14,15 @@ export QT_QPA_PLATFORM=wayland
 # Scale 1 (sharp text) -> enlarge Qt fonts 1.25x (96*1.25=120)
 export QT_FONT_DPI=120
 # Input method: set here (not autostart) so dwl and every app it spawns inherit it.
-# GTK/Qt reach fcitx5 via these DBus IM modules; others (foot, Electron) use dwl text-input-v3 relay.
-export GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
+# Qt/XWayland reach fcitx5 via these; GTK, foot, Electron use dwl text-input-v3 relay.
+# unset: /etc/environment sets GTK_IM_MODULE, fcitx warns ("Wayland Diagnose") when it is set.
+unset GTK_IM_MODULE
+export QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
 # Electron/Chromium apps default to XWayland -> blurry under fractional scale.
 # Hint makes them run native Wayland. Covers VSCode, Discord, Chromium, etc.
 export ELECTRON_OZONE_PLATFORM_HINT=auto
+# GTK4 GPU renderers start slow on NVIDIA (vulkan/ngl ~550ms first frame, cairo ~320ms)
+export GSK_RENDERER=cairo
 # code wrapper reads $XDG_CONFIG_HOME/code-flags.conf; guarantee it points at
 # ~/.config so those flags (--disable-features=WaylandFractionalScaleV1 for
 # crisp fractional scaling) actually load.

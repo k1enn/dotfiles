@@ -186,31 +186,8 @@
     "type": "command",
     "command": "~/.claude/statusline.sh"
   },
-  "enabledPlugins": {
-    "ponytail@ponytail": true,
-    "clangd-lsp@claude-plugins-official": true,
-    "mattpocock-skills@claude-plugins-official": true
-  },
-  "extraKnownMarketplaces": {
-    "ponytail": {
-      "source": {
-        "source": "github",
-        "repo": "DietrichGebert/ponytail"
-      }
-    },
-    "humanizer": {
-      "source": {
-        "source": "github",
-        "repo": "blader/humanizer"
-      }
-    },
-    "cursor-plugins": {
-      "source": {
-        "source": "github",
-        "repo": "cursor/plugins"
-      }
-    }
-  },
+  "enabledPlugins": {},
+  "extraKnownMarketplaces": {},
   "modelSettings": {
     "claude-fable-5-1": {
       "autoCompactWindow": 700000
@@ -244,14 +221,6 @@
     },
     "claude-opus-4-7": {
       "autoCompactWindow": 1000000
-    }
-  },
-  "pluginConfigs": {
-    "ponytail@ponytail": {
-      "options": {
-        "ledger": true,
-        "sendNames": true
-      }
     }
   },
   "skipWorkflowUsageWarning": true,

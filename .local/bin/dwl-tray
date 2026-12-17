@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""dwl bar tray: StatusNotifierWatcher + host, any app that registers shows up.
+
+dwl-tray             run the watcher. Writes ~/.cache/dwl-tray/items ("service path"
+                     per item, bar order) and ~/.cache/dwl-tray/<n> = item n's icon
+                     (u32 w, u32 h, premultiplied ARGB32 native endian, as pixman wants),
+                     then nudges dwl-status.sh so the bar redraws.
+dwl-tray menu S P    show item's dbusmenu in fuzzel, trigger the picked entry.
+deps: python-gobject, gtk3 (icon theme lookup), fuzzel (menu)
+"""
+import os
+import signal
+import struct
+import subprocess
+import sys
+
+import gi
+gi.require_version('GdkPixbuf', '2.0')
+from gi.repository import GdkPixbuf, Gio, GLib  # noqa: E402
+
+DIR = os.path.expanduser('~/.cache/dwl-tray')
+PIDFILE = os.path.expanduser('~/.cache/dwl-status.pid')
+SNI = 'org.kde.StatusNotifierItem'
+WATCHER = 'org.kde.StatusNotifierWatcher'
+SIZE = 64  # icon file size; dwl scales it to the bar height
+XML = f'''<node><interface name="{WATCHER}">
+<method name="RegisterStatusNotifierItem"><arg type="s" direction="in"/></method>
+<method name="RegisterStatusNotifierHost"><arg type="s" direction="in"/></method>
+<property name="RegisteredStatusNotifierItems" type="as" access="read"/>
+<property name="IsStatusNotifierHostRegistered" type="b" access="read"/>
+<property name="ProtocolVersion" type="i" access="read"/>
+<signal name="StatusNotifierItemRegistered"><arg type="s"/></signal>
+<signal name="StatusNotifierItemUnregistered"><arg type="s"/></signal>
+<signal name="StatusNotifierHostRegistered"/>
+</interface></node>'''
+
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+items = []  # [(service, path)] in registration order = bar order
+watches = {}  # (service, path) -> (name watch id, signal subscription id)
+
+
+def props(svc, path, iface):
+    try:
+        return bus.call_sync(svc, path, 'org.freedesktop.DBus.Properties', 'GetAll',
+                             GLib.Variant('(s)', (iface,)), GLib.VariantType('(a{sv})'),
+                             Gio.DBusCallFlags.NONE, 500).unpack()[0]
+    except GLib.Error:
+        return {}
+
+
+def theme():
+    gi.require_version('Gtk', '3.0')
+    from gi.repository import Gtk  # here, not at top: menu mode needs no Gtk init
+    t = Gtk.IconTheme.new()
+    try:  # follow the desktop icon theme; Gtk alone would fall back to hicolor
+        t.set_custom_theme(Gio.Settings.new('org.gnome.desktop.interface').get_string('icon-theme'))
+    except Exception:
+        pass
+    return t
+
+
+def pixbuf(p):
+    name, tpath = p.get('IconName') or '', p.get('IconThemePath') or ''
+    try:
+        if name.startswith('/'):
+            return GdkPixbuf.Pixbuf.new_from_file_at_size(name, SIZE, SIZE)
+        if name:
+            t = theme()
+            if tpath:
+                t.prepend_search_path(tpath)
+            info = t.lookup_icon(name, SIZE, 16)  # 16 = Gtk.IconLookupFlags.FORCE_SIZE
+            if info:
+                return info.load_icon()
+    except GLib.Error:
+        pass
+    pix = p.get('IconPixmap') or []
+    if not pix:
+        return None
+    w, h, data = max(pix, key=lambda x: x[0] * x[1])
+    data = bytes(data)
+    rgba = bytearray(len(data))  # SNI pixmap is big endian ARGB -> RGBA
+    rgba[0::4], rgba[1::4], rgba[2::4], rgba[3::4] = data[1::4], data[2::4], data[3::4], data[0::4]
+    return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes(bytes(rgba)), GdkPixbuf.Colorspace.RGB,
+                                           True, 8, w, h, w * 4)
+
+
+def icon_bytes(pb):
+    pb = pb.add_alpha(False, 0, 0, 0).scale_simple(SIZE, SIZE, GdkPixbuf.InterpType.BILINEAR)
+    px, rs = pb.get_pixels(), pb.get_rowstride()
+    out = bytearray(SIZE * SIZE * 4)
+    for y in range(SIZE):
+        for x in range(SIZE):
+            r, g, b, a = px[y * rs + x * 4:y * rs + x * 4 + 4]
+            out[(y * SIZE + x) * 4:(y * SIZE + x) * 4 + 4] = bytes(
+                (b * a // 255, g * a // 255, r * a // 255, a))  # LE a8r8g8b8, premultiplied
+    return struct.pack('=II', SIZE, SIZE) + out
+
+
+def put(name, data):
+    tmp = os.path.join(DIR, name + '.tmp')
+    with open(tmp, 'wb') as f:
+        f.write(data)
+    os.replace(tmp, os.path.join(DIR, name))  # dwl never reads a half written file
+
+
+def write():
+    for n, (svc, path) in enumerate(items):
+        pb = pixbuf(props(svc, path, SNI))
+        if pb:
+            put(str(n), icon_bytes(pb))
+        elif os.path.exists(os.path.join(DIR, str(n))):
+            os.remove(os.path.join(DIR, str(n)))  # dwl leaves the slot blank
+    put('items', ''.join(f'{s} {p}\n' for s, p in items).encode())
+    try:
+        with open(PIDFILE) as f:
+            os.kill(int(f.read()), signal.SIGUSR1)
+    except (OSError, ValueError):
+        pass
+
+
+def emit(sig, arg):
+    bus.emit_signal(None, '/StatusNotifierWatcher', WATCHER, sig, GLib.Variant('(s)', (arg,)))
+
+
+def drop(key):
+    if key in items:
+        items.remove(key)
+        wid, sid = watches.pop(key)
+        Gio.bus_unwatch_name(wid)
+        bus.signal_unsubscribe(sid)
+        emit('StatusNotifierItemUnregistered', ''.join(key))
+        write()
+
+
+def register(sender, arg):
+    # libappindicator/Electron pass an object path, KDE style apps a bus name
+    key = (sender, arg) if arg.startswith('/') else (arg, '/StatusNotifierItem')
+    if key in items:
+        return
+    items.append(key)
+    watches[key] = (
+        Gio.bus_watch_name_on_connection(bus, key[0], Gio.BusNameWatcherFlags.NONE,
+                                         None, lambda *_: drop(key)),
+        # NewIcon, NewStatus, ...: any change redraws
+        bus.signal_subscribe(key[0], SNI, None, key[1], None, Gio.DBusSignalFlags.NONE,
+                             lambda *_: write()))
+    emit('StatusNotifierItemRegistered', ''.join(key))
+    write()
+
+
+def call(conn, sender, path, iface, method, params, inv):
+    if method == 'RegisterStatusNotifierItem':
+        register(sender, params.unpack()[0])
+    inv.return_value(None)
+
+
+def get(conn, sender, path, iface, prop):
+    return {'RegisteredStatusNotifierItems': GLib.Variant('as', [''.join(k) for k in items]),
+            'IsStatusNotifierHostRegistered': GLib.Variant('b', True),
+            'ProtocolVersion': GLib.Variant('i', 0)}[prop]
+
+
+def watch():
+    os.makedirs(DIR, exist_ok=True)
+    write()  # clear items left by a previous session
+    bus.register_object('/StatusNotifierWatcher', Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0],
+                        call, get, None)
+    # name lost = another watcher owns it: quit, the bar would show nothing new anyway
+    Gio.bus_own_name_on_connection(bus, WATCHER, Gio.BusNameOwnerFlags.NONE,
+                                   lambda *_: emit_host(), lambda *_: sys.exit(1))
+    GLib.MainLoop().run()
+
+
+def emit_host():
+    bus.emit_signal(None, '/StatusNotifierWatcher', WATCHER, 'StatusNotifierHostRegistered', None)
+
+
+def entries(node, prefix=''):
+    """Flatten a dbusmenu layout (id, props, children) to [(label, id)]."""
+    out = []
+    for child in node[2]:
+        i, p, _ = child
+        if p.get('type') == 'separator' or not p.get('visible', True) or not p.get('enabled', True):
+            continue
+        label = prefix + p.get('label', '').replace('_', '')
+        if p.get('children-display') == 'submenu':
+            out += entries(child, label + ' > ')
+        else:
+            out.append((label, i))
+    return out
+
+
+def menu(svc, path):
+    mpath = props(svc, path, SNI).get('Menu')
+    if not mpath:  # no dbusmenu: let the app show its own
+        bus.call_sync(svc, path, SNI, 'ContextMenu', GLib.Variant('(ii)', (0, 0)),
+                      None, Gio.DBusCallFlags.NONE, 500)
+        return
+    dm = 'com.canonical.dbusmenu'
+    try:  # lets lazy apps fill the menu first
+        bus.call_sync(svc, mpath, dm, 'AboutToShow', GLib.Variant('(i)', (0,)),
+                      None, Gio.DBusCallFlags.NONE, 500)
+    except GLib.Error:
+        pass
+    layout = bus.call_sync(svc, mpath, dm, 'GetLayout', GLib.Variant('(iias)', (0, -1, [])),
+                           None, Gio.DBusCallFlags.NONE, 1000).unpack()[1]
+    es = entries(layout)
+    pick = subprocess.run(['fuzzel', '--dmenu', '--index'], input='\n'.join(l for l, _ in es),
+                          capture_output=True, text=True).stdout.strip()
+    if pick.isdigit() and int(pick) < len(es):
+        bus.call_sync(svc, mpath, dm, 'Event',
+                      GLib.Variant('(isvu)', (es[int(pick)][1], 'clicked', GLib.Variant('i', 0), 0)),
+                      None, Gio.DBusCallFlags.NONE, 1000)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:2] == ['menu']:
+        menu(*sys.argv[2:4])
+    else:
+        watch()

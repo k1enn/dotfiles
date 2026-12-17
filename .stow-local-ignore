@@ -6,3 +6,4 @@
 ^/GLOSSARY\.md
 ^/docs
 ^/\.claude/settings\.json
+^/tests

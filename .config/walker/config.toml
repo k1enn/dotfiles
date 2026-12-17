@@ -5,3 +5,9 @@ force_keyboard_focus = true
 [providers]
 # GNOME style: apps + files + calc in 1 search (files alone: prefix "/")
 default = ["desktopapplications", "files", "calc"]
+# file preview (text/image/pdf) re-renders on every keystroke -> lag
+ignore_preview = ["files"]
+
+[providers.max_results_provider]
+# fewer file rows to redraw per keystroke
+files = 15

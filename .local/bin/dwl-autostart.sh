@@ -4,6 +4,8 @@
 # Export wayland env to the user D-Bus + systemd --user so portals (screencast) work
 dbus-update-activation-environment --systemd \
   WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP 2>/dev/null
+# pam loads GTK_IM_MODULE from /etc/environment; drop it for D-Bus activated apps too (see start-dwl.sh)
+systemctl --user unset-environment GTK_IM_MODULE
 # dbus-update-activation-environment only fixes FUTURE activations. If the portal
 # stack was already socket-activated at login (stale env, no WAYLAND_DISPLAY) OBS
 # would talk to those and screencast fails. Restart them so they re-inherit the
@@ -29,6 +31,10 @@ pgrep -f polkit-gnome-authentication-agent-1 >/dev/null ||
 
 # Scale 1 (sharp text) -> enlarge GTK fonts 1.25x
 gsettings set org.gnome.desktop.interface text-scaling-factor 1.25
+
+# Tray host for the bar drawer (dwl-tray). Before fcitx5/apps so they find the watcher.
+# restart: a watcher from the previous session would keep the bus name
+pkill -f 'python3 .*dwl-tray$'; dwl-tray &
 
 # Input method (Vietnamese/CJK). IM env lives in start-dwl.sh
 # -r replaces a copy D-Bus activated early at login without WAYLAND_DISPLAY (dead IME)

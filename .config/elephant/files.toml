@@ -1,0 +1,17 @@
+# watch: index is built once at elephant start; without it new/renamed files never show
+watch = true
+# --hidden so dotfiles show up; excludes drop caches/toolchains (1.7M -> ~64k entries, less fuzzy noise)
+fd_flags = [
+  '--ignore-vcs', '--hidden', '--type', 'file', '--type', 'directory',
+  '--exclude', '.git', '--exclude', 'node_modules', '--exclude', '__pycache__', '--exclude', '.venv',
+  '--exclude', '.cache', '--exclude', '.npm', '--exclude', '.npm-global', '--exclude', '.bun',
+  '--exclude', '.pixi', '--exclude', '.cargo', '--exclude', '.rustup', '--exclude', '.var',
+  '--exclude', '.kiro', '--exclude', '.claude', '--exclude', 'miniforge3', '--exclude', 'go/pkg',
+  '--exclude', '.local/share', '--exclude', '.local/state', '--exclude', '.local/lib',
+  '--exclude', '.mozilla', '--exclude', '.config/mozilla', '--exclude', '.config/vesktop',
+  '--exclude', '.config/net.imput.helium',
+]
+
+[Config]
+# default 20 hid weak fuzzy matches
+min_score = 10

@@ -92,7 +92,7 @@
 
 /* enums */
 enum { SchemeNorm, SchemeSel, SchemeUrg }; /* color schemes */
-enum { CurNormal, CurPressed, CurMove, CurResize }; /* cursor */
+enum { CurNormal, CurPressed, CurMove, CurResize, CurSwap }; /* cursor */
 enum { XDGShell, LayerShell, X11 }; /* client types */
 enum { LyrBg, LyrBottom, LyrTile, LyrFloat, LyrTop, LyrFS, LyrOverlay, LyrBlock, NUM_LAYERS }; /* scene layers */
 enum { ClkTagBar, ClkLtSymbol, ClkStatus, ClkTitle, ClkClient, ClkRoot }; /* clicks */
@@ -337,7 +337,6 @@ static Client *focustop(Monitor *m);
 static void fullscreennotify(struct wl_listener *listener, void *data);
 static void gpureset(struct wl_listener *listener, void *data);
 static void handlesig(int signo);
-static void incnmaster(const Arg *arg);
 static void inputdevice(struct wl_listener *listener, void *data);
 static int keybinding(uint32_t mods, xkb_keysym_t sym);
 static void keypress(struct wl_listener *listener, void *data);
@@ -353,6 +352,7 @@ static void motionnotify(uint32_t time, struct wlr_input_device *device, double 
 		double sy, double sx_unaccel, double sy_unaccel);
 static void motionrelative(struct wl_listener *listener, void *data);
 static void moveresize(const Arg *arg);
+static void movestack(const Arg *arg);
 static void outputmgrapply(struct wl_listener *listener, void *data);
 static void outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test);
 static void outputmgrtest(struct wl_listener *listener, void *data);
@@ -373,6 +373,7 @@ static void setfullscreen(Client *c, int fullscreen);
 static void setlayout(const Arg *arg);
 static void setmfact(const Arg *arg);
 static void setmon(Client *c, Monitor *m, uint32_t newtags);
+static void swapclients(Client *a, Client *b);
 static void setpsel(struct wl_listener *listener, void *data);
 static void setsel(struct wl_listener *listener, void *data);
 static struct wlr_scene_tree *setsurfacetree(struct wlr_surface *surface, struct wlr_scene_tree *tree);
@@ -380,6 +381,7 @@ static void setup(void);
 static void spawn(const Arg *arg);
 static void startdrag(struct wl_listener *listener, void *data);
 static int statusat(double cx);
+static int statusw(Monitor *m, char *s);
 static void statuscmd(const Arg *arg);
 static void statusrun(const char *action, int sig, int btn);
 static int statusin(int fd, unsigned int mask, void *data);
@@ -481,6 +483,9 @@ static char rawstext[256];  /* raw status w/ per-block signal bytes, for click r
 static int statussig;       /* signal of the status block last clicked (0 = none) */
 static int hoversig;        /* signal of the status block under the pointer (0 = none) */
 static struct wl_event_source *status_event_source;
+/* status byte \037 = draw the next dwl-tray icon here (~/.cache/dwl-tray/<n>) */
+#define TRAYMARK '\037'
+static pixman_image_t *trayicon[20];
 static char keyfifo[256];
 
 static const struct wlr_buffer_impl buffer_impl = {
@@ -848,7 +853,7 @@ buttonpress(struct wl_listener *listener, void *data)
 				arg.ui = 1 << i;
 			} else if (cx < x + TEXTW(selmon, selmon->ltsymbol))
 				click = ClkLtSymbol;
-			else if (cx > selmon->b.width - (TEXTW(selmon, stext) - selmon->lrpad + 2)) {
+			else if (cx > selmon->b.width - (statusw(selmon, stext) + 2)) {
 				click = ClkStatus;
 				statussig = statusat(cx);
 			} else
@@ -874,6 +879,10 @@ buttonpress(struct wl_listener *listener, void *data)
 		/* TODO: should reset to the pointer focus's current setcursor */
 		if (!locked && cursor_mode != CurNormal && cursor_mode != CurPressed) {
 			wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
+			if (cursor_mode == CurSwap && c && c != grabc && !c->isfloating && c->mon == grabc->mon) {
+				swapclients(grabc, c);
+				arrange(c->mon);
+			}
 			cursor_mode = CurNormal;
 			/* Drop the window off on its new monitor */
 			selmon = xytomon(cursor->x, cursor->y);
@@ -1695,9 +1704,33 @@ drawbar(Monitor *m)
 
 	/* draw status first so it can be overdrawn by tags later */
 	if (m == selmon) { /* status is only drawn on selected monitor */
+		char *s = stext, *e;
+		pixman_transform_t t;
+		int sw, n = 0, is = m->b.height - 4; /* icon in a bar height slot, 2px margin */
 		drwl_setscheme(m->drw, colors[SchemeNorm]);
-		tw = TEXTW(m, stext) - m->lrpad + 2; /* 2px right padding */
-		drwl_text(m->drw, m->b.width - tw, 0, tw, m->b.height, 0, stext, 0);
+		tw = statusw(m, stext) + 2; /* 2px right padding */
+		drwl_rect(m->drw, x = m->b.width - tw, 0, tw, m->b.height, 1, 1);
+		for (;; s = e + 1) {
+			if ((e = strchr(s, TRAYMARK)))
+				*e = '\0';
+			if ((sw = drwl_font_getwidth(m->drw, s)))
+				drwl_text(m->drw, x, 0, sw, m->b.height, 0, s, 0);
+			x += sw;
+			if (!e)
+				break;
+			*e = TRAYMARK;
+			if (n < (int)LENGTH(trayicon) && trayicon[n] && is > 0) {
+				pixman_transform_init_scale(&t,
+					pixman_double_to_fixed((double)pixman_image_get_width(trayicon[n]) / is),
+					pixman_double_to_fixed((double)pixman_image_get_height(trayicon[n]) / is));
+				pixman_image_set_transform(trayicon[n], &t);
+				pixman_image_set_filter(trayicon[n], PIXMAN_FILTER_BILINEAR, NULL, 0);
+				pixman_image_composite32(PIXMAN_OP_OVER, trayicon[n], NULL, m->drw->image,
+					0, 0, 0, 0, x + 2, 2, is, is);
+			}
+			x += m->b.height;
+			n++;
+		}
 	}
 
 	wl_list_for_each(c, &clients, link) {
@@ -1921,15 +1954,6 @@ handlesig(int signo)
 		while (waitpid(-1, NULL, WNOHANG) > 0);
 	else if (signo == SIGINT || signo == SIGTERM)
 		quit(NULL);
-}
-
-void
-incnmaster(const Arg *arg)
-{
-	if (!arg || !selmon)
-		return;
-	selmon->nmaster = selmon->pertag->nmasters[selmon->pertag->curtag] = MAX(selmon->nmaster + arg->i, 0);
-	arrange(selmon);
 }
 
 void
@@ -2351,6 +2375,13 @@ moveresize(const Arg *arg)
 	if (!grabc || client_is_unmanaged(grabc) || grabc->isfullscreen)
 		return;
 
+	/* Tiled window dragged in a tiling layout: swap on release, don't float */
+	if (arg->ui == CurMove && !grabc->isfloating && grabc->mon->lt[grabc->mon->sellt]->arrange) {
+		cursor_mode = CurSwap;
+		wlr_cursor_set_xcursor(cursor, cursor_mgr, "grabbing");
+		return;
+	}
+
 	/* Float the window and tell motionnotify to grab it */
 	setfloating(grabc, 1);
 	switch (cursor_mode = arg->ui) {
@@ -2368,6 +2399,28 @@ moveresize(const Arg *arg)
 		wlr_cursor_set_xcursor(cursor, cursor_mgr, "se-resize");
 		break;
 	}
+}
+
+void
+movestack(const Arg *arg)
+{
+	/* Swap the focused tiled window with the next/prev tiled one (wraps) */
+	Client *c, *sel = focustop(selmon);
+	if (!sel || sel->isfloating || sel->isfullscreen || !selmon->lt[selmon->sellt]->arrange)
+		return;
+	if (arg->i > 0) {
+		wl_list_for_each(c, &sel->link, link)
+			if (&c->link != &clients && VISIBLEON(c, selmon) && !c->isfloating)
+				break;
+	} else {
+		wl_list_for_each_reverse(c, &sel->link, link)
+			if (&c->link != &clients && VISIBLEON(c, selmon) && !c->isfloating)
+				break;
+	}
+	if (c == sel)
+		return;
+	swapclients(sel, c);
+	arrange(selmon);
 }
 
 void
@@ -2739,6 +2792,25 @@ setmfact(const Arg *arg)
 		return;
 	selmon->mfact = selmon->pertag->mfacts[selmon->pertag->curtag] = f;
 	arrange(selmon);
+}
+
+void
+swapclients(Client *a, Client *b)
+{
+	/* Swap a and b in the clients list (= their tiling order) */
+	struct wl_list *ap = a->link.prev, *bp = b->link.prev;
+	if (bp == &a->link) { /* a b -> b a */
+		wl_list_remove(&a->link);
+		wl_list_insert(&b->link, &a->link);
+	} else if (ap == &b->link) { /* b a -> a b */
+		wl_list_remove(&b->link);
+		wl_list_insert(&a->link, &b->link);
+	} else {
+		wl_list_remove(&a->link);
+		wl_list_insert(bp, &a->link);
+		wl_list_remove(&b->link);
+		wl_list_insert(ap, &b->link);
+	}
 }
 
 void
@@ -3241,6 +3313,39 @@ startdrag(struct wl_listener *listener, void *data)
 	LISTEN_STATIC(&drag->icon->events.destroy, destroydragicon);
 }
 
+/* (re)load one icon per TRAYMARK in stext: u32 w, u32 h, premultiplied ARGB32 */
+static void
+trayload(void)
+{
+	char path[4096], *p;
+	uint32_t wh[2], *bits;
+	unsigned int i, n = 0;
+	FILE *f;
+
+	for (p = stext; (p = strchr(p, TRAYMARK)); p++)
+		n++;
+	for (i = 0; i < LENGTH(trayicon); i++) {
+		if (trayicon[i]) {
+			bits = pixman_image_get_data(trayicon[i]);
+			pixman_image_unref(trayicon[i]);
+			free(bits);
+			trayicon[i] = NULL;
+		}
+		snprintf(path, sizeof path, "%s/.cache/dwl-tray/%u", getenv("HOME"), i);
+		if (i >= n || !(f = fopen(path, "rb")))
+			continue;
+		if (fread(wh, 4, 2, f) == 2 && wh[0] && wh[0] <= 512 && wh[1] && wh[1] <= 512
+				&& (bits = malloc(wh[0] * wh[1] * 4))) {
+			if (fread(bits, 4, wh[0] * wh[1], f) == wh[0] * wh[1])
+				trayicon[i] = pixman_image_create_bits(PIXMAN_a8r8g8b8,
+					wh[0], wh[1], bits, wh[0] * 4);
+			if (!trayicon[i])
+				free(bits);
+		}
+		fclose(f);
+	}
+}
+
 int
 statusin(int fd, unsigned int mask, void *data)
 {
@@ -3265,9 +3370,10 @@ statusin(int fd, unsigned int mask, void *data)
 	strncpy(rawstext, status, sizeof(rawstext) - 1);
 	rawstext[sizeof(rawstext) - 1] = '\0';
 	for (r = rawstext, w = stext; *r; r++)
-		if ((unsigned char)*r >= ' ')
+		if ((unsigned char)*r >= ' ' || *r == TRAYMARK)
 			*w++ = *r;
 	*w = '\0';
+	trayload();
 	drawbars();
 
 	return 0;
@@ -3297,7 +3403,7 @@ statusat(double cx)
 	 * segment at bar x cx is its signal, 0 if cx is left of the status */
 	char *st, *ss, sc;
 	int sig = 0;
-	unsigned int x = selmon->b.width - (TEXTW(selmon, stext) - selmon->lrpad + 2);
+	unsigned int x = selmon->b.width - (statusw(selmon, stext) + 2);
 
 	if (cx <= x)
 		return 0;
@@ -3310,10 +3416,30 @@ statusat(double cx)
 			st = ss + 1;
 			if (x >= cx)
 				break;
+			if (sc == TRAYMARK) { /* icon slot belongs to the block before it */
+				if ((x += selmon->b.height) >= cx)
+					break;
+				continue;
+			}
 			sig = sc;
 		}
 	}
 	return sig;
+}
+
+/* status width in px, tray icon slots included */
+int
+statusw(Monitor *m, char *s)
+{
+	char *e;
+	int w = 0;
+
+	for (; (e = strchr(s, TRAYMARK)); s = e + 1) {
+		*e = '\0';
+		w += drwl_font_getwidth(m->drw, s) + m->b.height;
+		*e = TRAYMARK;
+	}
+	return w + drwl_font_getwidth(m->drw, s);
 }
 
 void
