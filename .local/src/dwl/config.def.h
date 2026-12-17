@@ -9,19 +9,19 @@ static const int warpcursor                = 1;  /* warp pointer to window focus
 static const int bypass_surface_visibility = 0;  /* 1 means idle inhibitors will disable idle tracking even if it's surface isn't visible  */
 static const int smartgaps                 = 0;  /* 1 means no outer gap when there is only one window */
 static int gaps                            = 1;  /* 1 means gaps between windows are added */
-static const unsigned int gappx            = 6;  /* gap pixel between windows */
+static const unsigned int gappx            = 10;  /* gap pixel between windows */
 static const unsigned int borderpx         = 2;  /* border pixel of windows */
 static const int showbar                   = 1; /* 0 means no bar */
 static const int topbar                    = 1; /* 0 means bottom bar */
-static const char *fonts[]                 = {"JetBrainsMono Nerd Font Mono:style=Bold:size=15"};
-static const float rootcolor[]             = COLOR(0x222222ff);
+static const char *fonts[]                 = {"GeistMono Nerd Font Mono:style=SemiBold:size=13"};
+static const float rootcolor[]             = COLOR(0x191724ff);
 /* This conforms to the xdg-protocol. Set the alpha to zero to restore the old behavior */
 static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
 static uint32_t colors[][3]                = {
 	/*               fg          bg          border    */
-	[SchemeNorm] = { 0xbbbbbbff, 0x222222ff, 0x444444ff },
-	[SchemeSel]  = { 0xeeeeeeff, 0x005577ff, 0x005577ff },
-	[SchemeUrg]  = { 0,          0,          0x770000ff },
+	[SchemeNorm] = { 0xe0def4ff, 0x191724ff, 0x403d52ff },
+	[SchemeSel]  = { 0x191724ff, 0xebbcbaff, 0xebbcbaff },
+	[SchemeUrg]  = { 0,          0,          0xeb6f92ff },
 };
 
 /* tagging */
@@ -212,7 +212,7 @@ static const Key keys[] = {
 	{ 0,                         XKB_KEY_XF86MonBrightnessUp,   spawn, SHCMD("brightnessctl set 5%+") },
 	{ 0,                         XKB_KEY_XF86MonBrightnessDown, spawn, SHCMD("brightnessctl set 5%-") },
 	/* lock screen (dep: swaylock) */
-	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_x,           spawn,           SHCMD("swaylock -f -c 000000") },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_x,           spawn,           SHCMD("swaylock -f") },
 	/* toggle idle auto lock (swayidle); bar shows coffee icon while off */
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_c,           spawn,           SHCMD("dwl-status.sh click 8") },
 	/* hotkey cheatsheet, pick one to run it (dep: fuzzel) */
@@ -223,7 +223,7 @@ static const Key keys[] = {
 	{ WLR_MODIFIER_ALT,          XKB_KEY_F6,          spawn,           {.v = shotcmd} },
 	{ WLR_MODIFIER_ALT,          XKB_KEY_F9,          spawn,           {.v = monitorcmd} },
 	{ WLR_MODIFIER_ALT,          XKB_KEY_F10,         toggletouchpad,  {0} },
-	{ WLR_MODIFIER_ALT,          XKB_KEY_F11,         spawn,           SHCMD("swaylock -f -c 000000 && systemctl suspend") },
+	{ WLR_MODIFIER_ALT,          XKB_KEY_F11,         spawn,           SHCMD("swaylock -f && systemctl suspend") },
 };
 
 static const Button buttons[] = {

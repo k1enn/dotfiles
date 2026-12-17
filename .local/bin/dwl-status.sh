@@ -107,9 +107,9 @@ idle_toggle() {
 	pkill -x swayidle && return
 	# Idle: lock at 5min, screen off 30s later, lock before sleep (deps: swayidle, swaylock, wlopm)
 	swayidle -w \
-		timeout 300 'swaylock -f -c 000000' \
+		timeout 300 'swaylock -f' \
 		timeout 330 'wlopm --off "*"' resume 'wlopm --on "*"' \
-		before-sleep 'swaylock -f -c 000000' >/dev/null 2>&1 &
+		before-sleep 'swaylock -f' >/dev/null 2>&1 &
 }
 
 clk() {

@@ -64,4 +64,7 @@ pkill -x elephant; elephant &
 pkill -x walker; walker --gapplication-service &
 
 # Wallpaper
-swaybg -i "$HOME/Pictures/wallpapers/linus.png" -m fill &
+swaybg -i "$HOME/Pictures/wallpapers/rose-pine-snow-night-moon.png" -m fill &
+
+# Keyboard RGB: Rosé Pine rose (dep: asusctl)
+command -v asusctl >/dev/null && asusctl aura effect static -c ebbcba &

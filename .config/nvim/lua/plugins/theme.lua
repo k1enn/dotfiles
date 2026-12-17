@@ -1,14 +1,15 @@
 return {
   {
-    "aktersnurra/no-clown-fiesta.nvim",
+    "rose-pine/neovim",
+    name = "rose-pine",
     opts = {
-      transparent = true,
+      variant = "main",
     },
   },
   {
     "LazyVim/LazyVim",
     opts = {
-      colorscheme = "no-clown-fiesta",
+      colorscheme = "rose-pine",
     },
   },
 }

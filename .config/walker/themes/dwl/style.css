@@ -1,11 +1,11 @@
-@define-color window_bg_color #222222;
-@define-color accent_bg_color #005577;
-@define-color theme_fg_color #bbbbbb;
-@define-color error_bg_color #C34043;
-@define-color error_fg_color #DCD7BA;
+@define-color window_bg_color #191724;
+@define-color accent_bg_color #ebbcba;
+@define-color theme_fg_color #e0def4;
+@define-color error_bg_color #eb6f92;
+@define-color error_fg_color #191724;
 
 * {
-  font-family: "JetBrainsMono Nerd Font";
+  font-family: "GeistMono Nerd Font";
   all: unset;
 }
 
@@ -208,5 +208,5 @@ row:selected .item-box {
 
 child:selected .item-box,
 row:selected .item-box {
-  color: #eeeeee;
+  color: #191724;
 }
