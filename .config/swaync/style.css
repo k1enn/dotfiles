@@ -1,0 +1,59 @@
+/* rose pine over the stock theme (swaync loads /etc/xdg/swaync/style.css first) */
+
+:root {
+  --cc-bg: #191724;
+  --noti-border-color: #ebbcba;
+  --noti-bg: 25, 23, 36;
+  --noti-bg-alpha: 1;
+  --noti-bg-darker: #1f1d2e;
+  --noti-bg-hover: #26233a;
+  --noti-bg-focus: #21202e;
+  --noti-close-bg: #26233a;
+  --noti-close-bg-hover: #403d52;
+  --text-color: #e0def4;
+  --text-color-disabled: #6e6a86;
+  --bg-selected: #c4a7e7;
+  --notification-icon-size: 32px;
+  --border: 2px solid var(--noti-border-color);
+  --border-radius: 0;
+  --notification-shadow: none;
+  --font-size-body: 14pt;
+  --font-size-summary: 14pt;
+}
+
+* {
+  font-family: "GeistMono Nerd Font Mono";
+}
+
+.notification-row .notification-background .notification.critical {
+  border-color: #eb6f92;
+}
+
+.control-center {
+  border: var(--border);
+}
+
+.notification-row .notification-background .notification .notification-default-action,
+.control-center {
+  padding: 8px;
+}
+
+/* control center: flat list, 1px separators, 1 font size like foot */
+.control-center .notification-row .notification-background {
+  padding: 0;
+}
+
+.control-center .notification-row .notification-background .notification {
+  border: none;
+  border-bottom: 1px solid #403d52;
+}
+
+.widget-title > label,
+.notification-group-headers label {
+  font-size: 14pt;
+}
+
+.notification-group .notification-group-buttons,
+.notification-group .notification-group-headers {
+  margin: 0 8px;
+}

@@ -1,0 +1,32 @@
+{
+  "$schema": "/etc/xdg/swaync/configSchema.json",
+  "positionX": "right",
+  "positionY": "top",
+  "control-center-margin-top": 8,
+  "control-center-margin-bottom": 8,
+  "control-center-margin-right": 8,
+  "control-center-width": 400,
+  "notification-window-width": 400,
+  "timeout": 8,
+  "timeout-low": 5,
+  "timeout-critical": 0,
+  "script-fail-notify": false,
+  "scripts": {
+    "bell": {
+      "exec": "paplay /usr/share/sounds/freedesktop/stereo/bell.oga",
+      "app-name": "^(?!clipboard$)"
+    }
+  },
+  "notification-visibility": {
+    "clipboard": {
+      "state": "transient",
+      "app-name": "^clipboard$"
+    }
+  },
+  "widgets": ["title", "dnd", "notifications"],
+  "widget-config": {
+    "notifications": { "vexpand": true },
+    "title": { "text": "Notifications", "clear-all-button": true, "button-text": "Clear" },
+    "dnd": { "text": "Do Not Disturb" }
+  }
+}

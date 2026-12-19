@@ -64,7 +64,7 @@ dotnet-runtime
 dotnet-sdk
 dotnet-sdk-8.0
 duf
-dunst
+swaync
 dust
 e2fsprogs
 efibootmgr

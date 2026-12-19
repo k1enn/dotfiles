@@ -142,6 +142,8 @@ static const char *refreshcmd[] = { "refresh-menu.sh", NULL };
 static const char *sessioncmd[] = { "/bin/sh", "-c", "case $(printf 'Reboot\\nShutdown' | fuzzel --dmenu -p 'Session: ') in Reboot) systemctl reboot;; Shutdown) systemctl poweroff;; esac", NULL };
 /* clipboard history: cliphist + fuzzel picker (deps: cliphist, wl-clipboard, fuzzel) */
 static const char *clipcmd[]    = { "/bin/sh", "-c", "sel=$(cliphist list | fuzzel --dmenu) && printf '%s\\n' \"$sel\" | cliphist decode | wl-copy", NULL };
+/* notification history panel (deps: swaync) */
+static const char *notifcmd[]   = { "swaync-client", "-t", "-sw", NULL };
 /* region screenshot to clipboard (deps: grim, slurp, wl-clipboard) */
 static const char *shotcmd[]    = { "/bin/sh", "-c", "grim -g \"$(slurp)\" - | wl-copy", NULL };
 
@@ -151,6 +153,7 @@ static const Key keys[] = {
 	/* --- custom: clipboard / screenshot / monitor --- */
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_V,           spawn,            {.v = clipcmd} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_S,           spawn,            {.v = shotcmd} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_N,           spawn,            {.v = notifcmd} },
 	{ MODKEY,                    XKB_KEY_a,           spawn,            {.v = powercmd} },
 	{ MODKEY,                    XKB_KEY_r,           spawn,            {.v = refreshcmd} },
 	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_SHIFT, XKB_KEY_Escape, spawn,      {.v = sessioncmd} },

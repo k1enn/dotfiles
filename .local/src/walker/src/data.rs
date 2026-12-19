@@ -505,6 +505,26 @@ fn add_new_item(resp: QueryResponse) {
             }
         }
 
+        // an app match makes file hits noise: hide them ("/" prefix still lists files)
+        let provider_of = |o: Option<glib::Object>| {
+            o.and_downcast::<crate::QueryResponseObject>()
+                .and_then(|o| o.response().item.into_option())
+                .map(|i| i.provider)
+        };
+        match resp.item.as_ref().map(|i| i.provider.as_str()) {
+            Some("files")
+                if (0..n_items)
+                    .any(|i| provider_of(items.item(i)).as_deref() == Some("desktopapplications")) =>
+            {
+                return;
+            }
+            Some("desktopapplications") => (0..n_items)
+                .rev()
+                .filter(|&i| provider_of(items.item(i)).as_deref() == Some("files"))
+                .for_each(|i| items.remove(i)),
+            _ => {}
+        }
+
         items.append(&crate::QueryResponseObject::new(resp));
     });
 }

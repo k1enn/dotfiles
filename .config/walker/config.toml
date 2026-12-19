@@ -1,6 +1,9 @@
 theme = "dwl"
 # dwl only gives keyboard to layer surfaces asking exclusive focus
 force_keyboard_focus = true
+# flat like fuzzel: no F1-F4 chips, no keybind footer
+hide_quick_activation = true
+hide_action_hints = true
 
 [providers]
 # GNOME style: apps + files + calc in 1 search (files alone: prefix "/")

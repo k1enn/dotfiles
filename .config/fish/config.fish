@@ -21,6 +21,8 @@ set -g fish_greeting "✨ Welcome back, k1en. Let's build something."
 # ENVIRONMENT VARIABLES & PATHS
 # -----------------------------------------------------------------------------
 set -gx BROWSER 'firefox'
+set -gx EDITOR nvim
+set -gx VISUAL nvim
 set -gx SUDO_PROMPT "Password for root access:"
 
 fish_add_path ~/.local/bin
