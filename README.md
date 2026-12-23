@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src=".github/assets/logo.svg" alt="" width="96" />
+
 # .dotfiles
 
 **Rosé Pine rice on dwl · Wayland · CachyOS**
@@ -16,12 +18,17 @@
 
 </div>
 
-## Screenshots
+<img src=".github/assets/htop.png" alt="Floating htop over the snow night wallpaper" width="100%" />
 
-<div align="center">
-  <img src=".github/assets/htop.png" alt="Floating htop over the snow night wallpaper" width="49%" />
-  <img src=".github/assets/notifications.png" alt="swaync notification panel" width="49%" />
-</div>
+<details>
+<summary><b>More screenshots</b></summary>
+<br />
+<img src=".github/assets/notifications.png" alt="swaync notification panel" width="100%" />
+</details>
+
+## Palette
+
+<img src=".github/assets/palette.svg" alt="Rosé Pine accents: love, gold, rose, pine, foam, iris" width="100%" />
 
 ## Setup
 
@@ -58,6 +65,16 @@ stow .
 make -C .local/src/dwl install
 ```
 
+## Layout
+
+```
+.config/      app configs (fish, foot, nvim, walker, swaync, swaylock, fuzzel)
+.local/bin/   scripts (status bar, menus, screenshots)
+.local/src/   dwl source with patches
+etc/          system files (udev, ananicy, scx_loader)
+packages-*    pacman and AUR package lists
+```
+
 System files (udev rules, ananicy rules, scx_loader) live in `etc/` and are copied by hand.
 
 ## Keybindings
@@ -71,6 +88,9 @@ System files (udev rules, ananicy rules, scx_loader) live in `etc/` and are copi
 |-----|--------|
 | `MOD+Return` | Terminal (foot) |
 | `MOD+Space` | App launcher (walker) |
+| `MOD+Shift+B` | Browser (helium) |
+| `MOD+Shift+E` | File manager (nautilus) |
+| `MOD+Shift+D` | Docker TUI (lazydocker) |
 | `MOD+/` | Hotkey cheatsheet |
 | `MOD+O` | Monitor menu |
 | `MOD+A` | Power profile menu |
