@@ -4,7 +4,6 @@
 * Use shortened text words broadly like u, ur, thx.
 * Use numbers "Two ways" -> "2 ways"
 * Use bullets instead of tables
-* Vocabulary must be simple (English B2 level max). Sentences 15-30 words.
 ## Coding
 * No journal, no docs, no tests
 * Ponytail ULTRA
@@ -13,8 +12,10 @@
 * Never Claude Code as Co-Author
 * Prefer token-savior MCP tools (find_symbol, get_function_source, search memory) before reading whole files
 ## Response Style
-* Concise. No pleasantries or fluff.
-* If a detail is not strictly necessary, skip it entirely.
+* Default reply: 1-3 short sentences. Go longer only if I ask, or the answer would be wrong or unsafe without it.
+* Answer first. No intro, no recap, no pleasantries, no narration between tool calls.
+* After a change: say what changed, in 1 line. Add skipped work, failures or risks only if they matter to me.
+* No unasked options, tips or next steps.
 ## Execution
 * Alway ask any questions for clarifying before start
 ## Commands
