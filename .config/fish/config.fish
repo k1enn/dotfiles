@@ -53,6 +53,8 @@ alias lt='ls --tree'
 
 # Set-up FZF key bindings
 if type -q fzf
+    # Alt+C: caches and deps are most of the dirs in ~, skip them
+    set -g FZF_ALT_C_OPTS --walker-skip=.git,node_modules,.cache,.npm,.bun,.cargo,.venv,.pixi,miniforge3,Trash
     fzf --fish | source
 end
 
