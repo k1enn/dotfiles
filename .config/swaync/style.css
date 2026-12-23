@@ -23,6 +23,8 @@
 
 * {
   font-family: "GeistMono Nerd Font Mono";
+  transition: none;
+  animation: none;
 }
 
 .notification-row .notification-background .notification.critical {

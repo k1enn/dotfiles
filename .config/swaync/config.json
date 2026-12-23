@@ -7,6 +7,7 @@
   "control-center-margin-right": 8,
   "control-center-width": 400,
   "notification-window-width": 400,
+  "transition-time": 0,
   "timeout": 8,
   "timeout-low": 5,
   "timeout-critical": 0,
