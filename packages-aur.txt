@@ -6,3 +6,4 @@ netcoredbg
 networkmanager-qt5
 oracle-sqldeveloper
 sdkmanager
+zapret2
