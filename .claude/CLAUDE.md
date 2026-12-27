@@ -6,7 +6,6 @@
 * Use bullets instead of tables
 ## Coding
 * No journal, no docs, no tests
-* Ponytail ULTRA
 * DRY, KISS, YAGNI
 * Never run commit -> me commit commands
 * Never Claude Code as Co-Author
