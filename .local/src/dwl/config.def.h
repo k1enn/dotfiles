@@ -64,6 +64,8 @@ static const Layout layouts[] = {
 	{ "><>",      NULL },    /* no layout function means floating behavior */
 	{ "[M]",      monocle },
 };
+/* what viewing all tags at once (MODKEY+0) opens with */
+static const Layout overviewlayout = { "[#]", overview };
 
 /* monitors */
 /* (x=-1, y=-1) is reserved as an "autoconfigure" monitor position indicator
