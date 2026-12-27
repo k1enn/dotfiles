@@ -132,13 +132,13 @@ client_get_appid(Client *c)
 }
 
 static inline void
-client_get_clip(Client *c, struct wlr_box *clip)
+client_get_clip(Client *c, const struct wlr_box *geom, struct wlr_box *clip)
 {
 	*clip = (struct wlr_box){
 		.x = 0,
 		.y = 0,
-		.width = c->geom.width - c->bw,
-		.height = c->geom.height - c->bw,
+		.width = geom->width - c->bw,
+		.height = geom->height - c->bw,
 	};
 
 #ifdef XWAYLAND
@@ -308,14 +308,6 @@ client_send_close(Client *c)
 	}
 #endif
 	wlr_xdg_toplevel_send_close(c->surface.xdg->toplevel);
-}
-
-static inline void
-client_set_border_color(Client *c, const float color[static 4])
-{
-	int i;
-	for (i = 0; i < 4; i++)
-		wlr_scene_rect_set_color(c->border[i], color);
 }
 
 static inline void

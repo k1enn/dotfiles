@@ -49,7 +49,8 @@
 #include <wlr/types/wlr_primary_selection.h>
 #include <wlr/types/wlr_primary_selection_v1.h>
 #include <wlr/types/wlr_relative_pointer_v1.h>
-#include <wlr/types/wlr_scene.h>
+#include <scenefx/render/fx_renderer/fx_renderer.h>
+#include <scenefx/types/wlr_scene.h>
 #include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_server_decoration.h>
@@ -112,6 +113,18 @@ typedef struct {
 	const Arg arg;
 } Button;
 
+typedef struct {
+	int ms; /* 0 = off */
+	double x1, y1, x2, y2; /* cubic bezier control points, as in css */
+} Curve;
+
+/* A window on its way from `from` to its place, content scaled to fit */
+typedef struct {
+	const Curve *curve;
+	struct wlr_box from, cur; /* cur: only valid inside animapply() */
+	int64_t start; /* ns, 0 = not animating, in the future = waiting */
+} Anim;
+
 typedef struct Pertag Pertag;
 typedef struct Monitor Monitor;
 typedef struct {
@@ -152,6 +165,10 @@ typedef struct {
 	uint32_t tags;
 	int isfloating, isurgent, isfullscreen;
 	uint32_t resize; /* configure serial of a pending resize */
+	Anim anim;
+	int64_t fadestart, borderstart; /* like Anim.start */
+	float bfrom[4], bto[4]; /* border color */
+	int washidden; /* only valid inside arrange() */
 } Client;
 
 typedef struct {
@@ -184,6 +201,7 @@ typedef struct {
 	struct wlr_scene_layer_surface_v1 *scene_layer;
 	struct wl_list link;
 	int mapped;
+	int64_t fadestart; /* like Anim.start */
 	struct wlr_layer_surface_v1 *layer_surface;
 
 	struct wl_listener destroy;
@@ -210,6 +228,7 @@ struct Monitor {
 	struct wlr_scene_output *scene_output;
 	struct wlr_scene_buffer *scene_buffer; /* bar buffer */
 	struct wlr_scene_rect *fullscreen_bg; /* See createmon() for info */
+	struct wlr_scene_optimized_blur *blur; /* cached blurred wallpaper */
 	struct wl_listener frame;
 	struct wl_listener destroy;
 	struct wl_listener request_state;
@@ -277,6 +296,14 @@ typedef struct {
 } SurfaceTree;
 
 /* function declarations */
+static int animapply(Monitor *m);
+static int animbox(Client *c, const struct wlr_box *to, struct wlr_box *box);
+static void animbuffer(struct wlr_scene_buffer *b, int sx, int sy, void *data);
+static void animclose(Monitor *m, struct wlr_scene_tree *src, const struct wlr_box *geom, Client *c);
+static void animcopy(struct wlr_scene_buffer *b, int sx, int sy, void *data);
+static void animpop(Client *c);
+static void animpose(Client *c, const struct wlr_box *box);
+static void animrestore(Monitor *m);
 static void applybounds(Client *c, struct wlr_box *bbox);
 static void applyrules(Client *c);
 static void arrange(Monitor *m);
@@ -295,6 +322,7 @@ static void buttonpress(struct wl_listener *listener, void *data);
 static void chvt(const Arg *arg);
 static void checkidleinhibitor(struct wlr_surface *exclude);
 static void cleanup(void);
+static void clipclient(Client *c, int width, int height);
 static void cleanupmon(struct wl_listener *listener, void *data);
 static void cleanuplisteners(void);
 static void closemon(Monitor *m);
@@ -343,6 +371,7 @@ static void keypress(struct wl_listener *listener, void *data);
 static void keypressmod(struct wl_listener *listener, void *data);
 static int keyrepeat(void *data);
 static void killclient(const Arg *arg);
+static int layeranimated(LayerSurface *l);
 static void locksession(struct wl_listener *listener, void *data);
 static void mapnotify(struct wl_listener *listener, void *data);
 static void maximizenotify(struct wl_listener *listener, void *data);
@@ -356,16 +385,23 @@ static void movestack(const Arg *arg);
 static void outputmgrapply(struct wl_listener *listener, void *data);
 static void outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test);
 static void outputmgrtest(struct wl_listener *listener, void *data);
+static int64_t nowns(void);
+static void paintborder(Client *c, double fade);
+static void placeclient(Client *c, const struct wlr_box *box);
 static void pointerfocus(Client *c, struct wlr_surface *surface,
 		double sx, double sy, uint32_t time);
+static struct wlr_box popbox(const struct wlr_box *geom);
 static void powermgrsetmode(struct wl_listener *listener, void *data);
+static double progress(const Curve *a, int64_t start);
 static void quit(const Arg *arg);
 static void rendermon(struct wl_listener *listener, void *data);
 static void requestdecorationmode(struct wl_listener *listener, void *data);
 static void requeststartdrag(struct wl_listener *listener, void *data);
 static void requestmonstate(struct wl_listener *listener, void *data);
 static void resize(Client *c, struct wlr_box geo, int interact);
+static void setlook(struct wlr_scene_buffer *buffer, int sx, int sy, void *data);
 static void run(char *startup_cmd);
+static void setborder(Client *c, const float color[static 4]);
 static void setcursor(struct wl_listener *listener, void *data);
 static void setcursorshape(struct wl_listener *listener, void *data);
 static void setfloating(Client *c, int floating);
@@ -439,6 +475,7 @@ static struct wlr_xdg_shell *xdg_shell;
 static struct wlr_xdg_activation_v1 *activation;
 static struct wlr_xdg_decoration_manager_v1 *xdg_decoration_mgr;
 static struct wl_list clients; /* tiling order */
+static struct wl_list closing; /* pictures of closed windows, only the looks of Client are set */
 static struct wl_list fstack;  /* focus order */
 static struct wlr_idle_notifier_v1 *idle_notifier;
 static struct wlr_idle_inhibit_manager_v1 *idle_inhibit_mgr;
@@ -560,7 +597,254 @@ struct Pertag {
 	const Layout *ltidxs[TAGCOUNT + 1][2]; /* matrix of tags and layouts indexes  */
 };
 
+/* Animations: the scene always holds the final layout, so focus and input never
+ * see a moving window. rendermon() swaps in the animated look for one commit. */
+static struct {
+	struct wlr_scene_buffer *b;
+	struct wlr_fbox src;
+	int x, y, w, h;
+	float opacity;
+} saved[256]; /* buffers changed by animapply(), put back by animrestore() */
+static size_t nsaved;
+
 /* function implementations */
+int
+animapply(Monitor *m)
+{
+	Client *c, *tmp;
+	LayerSurface *l;
+	struct wlr_box box;
+	double fade;
+	size_t i;
+	int n = 0;
+
+	nsaved = 0;
+	wl_list_for_each(c, &clients, link) {
+		if (c->mon != m)
+			continue;
+		if (locked || m->fullscreen_bg->node.enabled)
+			c->anim.start = c->fadestart = c->borderstart = 0;
+		/* a new window waits for content of the right size */
+		if (!c->resize && c->fadestart > nowns())
+			c->anim.start = c->fadestart = nowns();
+		if ((fade = progress(&anim_fadein, c->fadestart)) >= 1)
+			c->fadestart = 0;
+		if (progress(&anim_border, c->borderstart) >= 1)
+			c->borderstart = 0;
+		paintborder(c, fade);
+		if (!VISIBLEON(c, m))
+			continue;
+		if (animbox(c, &c->geom, &box))
+			animpose(c, &box);
+		else
+			c->anim.start = 0;
+		n += c->anim.start || c->fadestart || c->borderstart;
+	}
+
+	wl_list_for_each_safe(c, tmp, &closing, link) {
+		if (c->mon != m)
+			continue;
+		if ((fade = 1 - progress(&anim_fadeout, c->fadestart)) <= 0) {
+			wl_list_remove(&c->link);
+			wlr_scene_node_destroy(&c->scene->node);
+			free(c);
+			continue;
+		}
+		box = c->anim.start ? popbox(&c->geom) : c->geom;
+		animbox(c, &box, &box);
+		i = nsaved;
+		animpose(c, &box);
+		for (; i < nsaved; i++)
+			wlr_scene_buffer_set_opacity(saved[i].b, saved[i].opacity * (float)fade);
+		paintborder(c, fade);
+		n++;
+	}
+
+	for (i = 0; i < LENGTH(m->layers); i++)
+		wl_list_for_each(l, &m->layers[i], link) {
+			if (progress(&anim_fadein, l->fadestart) >= 1)
+				l->fadestart = 0;
+			n += l->fadestart != 0;
+		}
+	return n;
+}
+
+int
+animbox(Client *c, const struct wlr_box *to, struct wlr_box *box)
+{
+	struct wlr_box from = c->anim.from, end = *to;
+	double left = 1 - (c->anim.start ? progress(c->anim.curve, c->anim.start) : 1);
+
+	*box = end;
+	if (left <= 0)
+		return 0;
+	box->x += (int)round((from.x - end.x) * left);
+	box->y += (int)round((from.y - end.y) * left);
+	box->width += (int)round((from.width - end.width) * left);
+	box->height += (int)round((from.height - end.height) * left);
+	return 1;
+}
+
+void
+animbuffer(struct wlr_scene_buffer *b, int sx, int sy, void *data)
+{
+	Client *c = data;
+	int bw = (int)c->bw, w = b->dst_width, h = b->dst_height;
+	struct wlr_box in = {bw, bw, c->anim.cur.width - 2 * bw, c->anim.cur.height - 2 * bw};
+	struct wlr_box full = {0, 0, c->geom.width - 2 * bw, c->geom.height - 2 * bw}, dst, vis;
+	struct wlr_fbox src = b->src_box;
+	double fx, fy;
+
+	if (!b->buffer || nsaved == LENGTH(saved))
+		return;
+	if (c->resize) /* still has its old size */
+		client_get_geometry(c, &full);
+	fx = in.width / (double)MAX(1, full.width);
+	fy = in.height / (double)MAX(1, full.height);
+
+	saved[nsaved].b = b;
+	saved[nsaved].src = src;
+	saved[nsaved].x = b->node.x;
+	saved[nsaved].y = b->node.y;
+	saved[nsaved].w = w;
+	saved[nsaved].h = h;
+	saved[nsaved++].opacity = b->opacity;
+
+	if (wlr_fbox_empty(&src))
+		src = (struct wlr_fbox){0, 0, b->buffer->width, b->buffer->height};
+	if (!w || !h) {
+		w = b->buffer->width;
+		h = b->buffer->height;
+	}
+	dst.x = bw + (int)round((sx - bw) * fx);
+	dst.y = bw + (int)round((sy - bw) * fy);
+	dst.width = MAX(1, (int)round(w * fx));
+	dst.height = MAX(1, (int)round(h * fy));
+	if (!wlr_box_intersection(&vis, &dst, &in)) {
+		wlr_scene_node_set_enabled(&b->node, 0);
+		return;
+	}
+	if (b->transform == WL_OUTPUT_TRANSFORM_NORMAL && !wlr_box_equal(&vis, &dst)) {
+		src.x += src.width * (vis.x - dst.x) / dst.width;
+		src.y += src.height * (vis.y - dst.y) / dst.height;
+		src.width *= (double)vis.width / dst.width;
+		src.height *= (double)vis.height / dst.height;
+		wlr_scene_buffer_set_source_box(b, &src);
+	} else {
+		vis = dst;
+	}
+	wlr_scene_buffer_set_dest_size(b, vis.width, vis.height);
+	wlr_scene_node_set_position(&b->node, b->node.x + vis.x - sx, b->node.y + vis.y - sy);
+}
+
+/* leave a picture of src fading out at geom, c: the window it belongs to or NULL */
+void
+animclose(Monitor *m, struct wlr_scene_tree *src, const struct wlr_box *geom, Client *c)
+{
+	Client *g;
+	int i;
+
+	if (!anim_fadeout.ms || locked)
+		return;
+	g = ecalloc(1, sizeof(*g));
+	g->mon = m;
+	g->geom = *geom;
+	g->fadestart = nowns();
+	g->scene = wlr_scene_tree_create(c ? c->scene->node.parent : src->node.parent);
+	g->scene_surface = wlr_scene_tree_create(g->scene);
+	for (i = 0; i < 4; i++)
+		g->border[i] = wlr_scene_rect_create(g->scene, 0, 0, (float[4]){0});
+	if (c) {
+		g->bw = c->bw;
+		memcpy(g->bfrom, c->bfrom, sizeof(g->bfrom));
+		memcpy(g->bto, c->bto, sizeof(g->bto));
+		g->borderstart = c->borderstart;
+		animbox(c, &c->geom, &g->anim.from);
+		g->anim.start = g->fadestart;
+		g->anim.curve = &anim_close;
+	}
+	wlr_scene_node_set_position(&g->scene_surface->node,
+			(int)g->bw - src->node.x, (int)g->bw - src->node.y);
+	placeclient(g, geom);
+	wlr_scene_node_for_each_buffer(&src->node, setlook, NULL);
+	wlr_scene_node_for_each_buffer(&src->node, animcopy, g->scene_surface);
+	wl_list_insert(&closing, &g->link);
+	wlr_output_schedule_frame(m->wlr_output);
+}
+
+static bool
+noinput(struct wlr_scene_buffer *b, double *sx, double *sy)
+{
+	return false;
+}
+
+void
+animcopy(struct wlr_scene_buffer *b, int sx, int sy, void *data)
+{
+	struct wlr_scene_buffer *copy;
+
+	if (!b->buffer || !(copy = wlr_scene_buffer_create(data, b->buffer)))
+		return;
+	copy->point_accepts_input = noinput;
+	wlr_scene_node_set_position(&copy->node, sx, sy);
+	wlr_scene_buffer_set_source_box(copy, &b->src_box);
+	wlr_scene_buffer_set_dest_size(copy, b->dst_width, b->dst_height);
+	wlr_scene_buffer_set_transform(copy, b->transform);
+	wlr_scene_buffer_set_opacity(copy, b->opacity);
+}
+
+void
+animpop(Client *c)
+{
+	/* a slow client is shown at whatever size it has after 200 ms */
+	c->fadestart = nowns() + (c->resize ? INT64_C(200000000) : 0);
+	c->anim = (Anim){.curve = &anim_open, .start = c->fadestart, .from = popbox(&c->geom)};
+}
+
+/* The order keeps every step in between from reaching into another output:
+ * move before growing, shrink before moving. */
+void
+animpose(Client *c, const struct wlr_box *box)
+{
+	struct wlr_box content;
+	int grow = box->width > c->geom.width || box->height > c->geom.height;
+
+	c->anim.cur = *box;
+	if (grow)
+		placeclient(c, box);
+	if (c->resize) {
+		client_get_geometry(c, &content);
+		clipclient(c, content.width + 2 * (int)c->bw, content.height + 2 * (int)c->bw);
+	}
+	wlr_scene_node_for_each_buffer(&c->scene_surface->node, animbuffer, c);
+	if (!grow)
+		placeclient(c, box);
+}
+
+void
+animrestore(Monitor *m)
+{
+	Client *c;
+
+	wl_list_for_each(c, &clients, link)
+		if (c->anim.start && VISIBLEON(c, m) && c->anim.cur.width <= c->geom.width
+				&& c->anim.cur.height <= c->geom.height)
+			placeclient(c, &c->geom);
+	while (nsaved) {
+		struct wlr_scene_buffer *b = saved[--nsaved].b;
+		wlr_scene_node_set_position(&b->node, saved[nsaved].x, saved[nsaved].y);
+		wlr_scene_buffer_set_source_box(b, &saved[nsaved].src);
+		wlr_scene_buffer_set_dest_size(b, saved[nsaved].w, saved[nsaved].h);
+		wlr_scene_buffer_set_opacity(b, saved[nsaved].opacity);
+		wlr_scene_node_set_enabled(&b->node, 1);
+	}
+	wl_list_for_each(c, &clients, link)
+		if (c->anim.start && VISIBLEON(c, m)) {
+			clipclient(c, c->geom.width, c->geom.height);
+			placeclient(c, &c->geom);
+		}
+}
+
 void
 applybounds(Client *c, struct wlr_box *bbox)
 {
@@ -618,6 +902,7 @@ arrange(Monitor *m)
 
 	wl_list_for_each(c, &clients, link) {
 		if (c->mon == m) {
+			c->washidden = !c->scene->node.enabled;
 			wlr_scene_node_set_enabled(&c->scene->node, VISIBLEON(c, m));
 			client_set_suspended(c, !VISIBLEON(c, m));
 		}
@@ -644,6 +929,8 @@ arrange(Monitor *m)
 
 	if (m->lt[m->sellt]->arrange)
 		m->lt[m->sellt]->arrange(m);
+	wl_list_for_each(c, &clients, link)
+		c->washidden = 0;
 	motionnotify(0, NULL, 0, 0, 0, 0);
 	checkidleinhibitor(NULL);
 }
@@ -954,10 +1241,20 @@ cleanup(void)
 }
 
 void
+clipclient(Client *c, int width, int height)
+{
+	struct wlr_box clip, box = {.width = width, .height = height};
+
+	client_get_clip(c, &box, &clip);
+	wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &clip);
+}
+
+void
 cleanupmon(struct wl_listener *listener, void *data)
 {
 	Monitor *m = wl_container_of(listener, m, destroy);
 	LayerSurface *l, *tmp;
+	Client *c, *ctmp;
 	size_t i;
 
 	/* m->layers[i] are intentionally not unlinked */
@@ -982,9 +1279,17 @@ cleanupmon(struct wl_listener *listener, void *data)
 	wlr_output_layout_remove(output_layout, m->wlr_output);
 	wlr_scene_output_destroy(m->scene_output);
 
+	wl_list_for_each_safe(c, ctmp, &closing, link)
+		if (c->mon == m) {
+			wl_list_remove(&c->link);
+			wlr_scene_node_destroy(&c->scene->node);
+			free(c);
+		}
+
 	free(m->pertag);
 	closemon(m);
 	wlr_scene_node_destroy(&m->fullscreen_bg->node);
+	wlr_scene_node_destroy(&m->blur->node);
 	wlr_scene_node_destroy(&m->scene_buffer->node);
 	free(m);
 }
@@ -1078,8 +1383,13 @@ commitlayersurfacenotify(struct wl_listener *listener, void *data)
 		return;
 	}
 
+	if (layer_surface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)
+		wlr_scene_optimized_blur_mark_dirty(l->mon->blur);
+
 	if (layer_surface->current.committed == 0 && l->mapped == layer_surface->surface->mapped)
 		return;
+	if (!l->mapped && layer_surface->surface->mapped && layeranimated(l))
+		l->fadestart = nowns();
 	l->mapped = layer_surface->surface->mapped;
 
 	if (scene_layer != l->scene->node.parent) {
@@ -1336,6 +1646,8 @@ createmon(struct wl_listener *listener, void *data)
 
 	m->scene_buffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
 	m->scene_buffer->point_accepts_input = baracceptsinput;
+	wlr_scene_buffer_set_backdrop_blur(m->scene_buffer, 1);
+	wlr_scene_buffer_set_backdrop_blur_optimized(m->scene_buffer, 1);
 	updatebar(m);
 
 	wl_list_insert(&mons, &m->link);
@@ -1363,6 +1675,8 @@ createmon(struct wl_listener *listener, void *data)
 	 */
 	/* updatemons() will resize and set correct position */
 	m->fullscreen_bg = wlr_scene_rect_create(layers[LyrFS], 0, 0, fullscreen_bg);
+	m->blur = wlr_scene_optimized_blur_create(&scene->tree, 0, 0);
+	wlr_scene_node_place_above(&m->blur->node, &layers[LyrBg]->node);
 	wlr_scene_node_set_enabled(&m->fullscreen_bg->node, 0);
 
 	/* Adds this to the output layout in the order it was configured.
@@ -1822,7 +2136,7 @@ focusclient(Client *c, int lift)
 		/* Don't change border color if there is an exclusive focus or we are
 		 * handling a drag operation */
 		if (!exclusive_focus && !seat->drag)
-			client_set_border_color(c, (float[])COLOR(colors[SchemeSel][ColBorder]));
+			setborder(c, (float[])COLOR(colors[SchemeSel][ColBorder]));
 	}
 
 	/* Deactivate old client if focus is changing */
@@ -1839,7 +2153,7 @@ focusclient(Client *c, int lift)
 		/* Don't deactivate old client if the new one wants focus, as this causes issues with winecfg
 		 * and probably other clients */
 		} else if (old_c && !client_is_unmanaged(old_c) && (!c || !client_wants_focus(c))) {
-			client_set_border_color(old_c, (float[])COLOR(colors[SchemeNorm][ColBorder]));
+			setborder(old_c, (float[])COLOR(colors[SchemeNorm][ColBorder]));
 			client_activate_surface(old, 0);
 		}
 	}
@@ -1928,7 +2242,7 @@ gpureset(struct wl_listener *listener, void *data)
 	struct wlr_renderer *old_drw = drw;
 	struct wlr_allocator *old_alloc = alloc;
 	struct Monitor *m;
-	if (!(drw = wlr_renderer_autocreate(backend)))
+	if (!(drw = fx_renderer_create(backend)))
 		die("couldn't recreate renderer");
 
 	if (!(alloc = wlr_allocator_autocreate(backend, drw)))
@@ -2106,6 +2420,19 @@ killclient(const Arg *arg)
 		client_send_close(sel);
 }
 
+int
+layeranimated(LayerSurface *l)
+{
+	size_t i;
+
+	if (l->layer_surface->current.layer < ZWLR_LAYER_SHELL_V1_LAYER_TOP)
+		return 0;
+	for (i = 0; i < LENGTH(noanim); i++)
+		if (l->layer_surface->namespace && !strcmp(l->layer_surface->namespace, noanim[i]))
+			return 0;
+	return 1;
+}
+
 void
 locksession(struct wl_listener *listener, void *data)
 {
@@ -2164,10 +2491,11 @@ mapnotify(struct wl_listener *listener, void *data)
 	}
 
 	for (i = 0; i < 4; i++) {
-		c->border[i] = wlr_scene_rect_create(c->scene, 0, 0,
-			(float[])COLOR(colors[c->isurgent ? SchemeUrg : SchemeNorm][ColBorder]));
+		c->border[i] = wlr_scene_rect_create(c->scene, 0, 0, (float[4]){0});
 		c->border[i]->node.data = c;
 	}
+	setborder(c, (float[])COLOR(colors[c->isurgent ? SchemeUrg : SchemeNorm][ColBorder]));
+	c->borderstart = 0;
 
 	/* Initialize client geometry with room for border */
 	client_set_tiled(c, WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
@@ -2194,6 +2522,8 @@ mapnotify(struct wl_listener *listener, void *data)
 			.x = c->mon->w.x + (c->mon->w.width  - c->geom.width)  / 2,
 			.y = c->mon->w.y + (c->mon->w.height - c->geom.height) / 2,
 			.width = c->geom.width, .height = c->geom.height }, 0);
+	if (VISIBLEON(c, c->mon) && !c->isfullscreen)
+		animpop(c);
 	drawbars();
 
 unset_fullscreen:
@@ -2500,6 +2830,42 @@ outputmgrtest(struct wl_listener *listener, void *data)
 	outputmgrapplyortest(config, 1);
 }
 
+int64_t
+nowns(void)
+{
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+void
+paintborder(Client *c, double fade)
+{
+	double p = progress(&anim_border, c->borderstart);
+	float color[4];
+	int i;
+
+	for (i = 0; i < 4; i++)
+		color[i] = (float)((c->bfrom[i] + (c->bto[i] - c->bfrom[i]) * p) * fade);
+	for (i = 0; i < 4; i++)
+		wlr_scene_rect_set_color(c->border[i], color);
+}
+
+void
+placeclient(Client *c, const struct wlr_box *box)
+{
+	int bw = (int)c->bw;
+
+	wlr_scene_node_set_position(&c->scene->node, box->x, box->y);
+	wlr_scene_rect_set_size(c->border[0], box->width, bw);
+	wlr_scene_rect_set_size(c->border[1], box->width, bw);
+	wlr_scene_rect_set_size(c->border[2], bw, box->height - 2 * bw);
+	wlr_scene_rect_set_size(c->border[3], bw, box->height - 2 * bw);
+	wlr_scene_node_set_position(&c->border[1]->node, 0, box->height - bw);
+	wlr_scene_node_set_position(&c->border[2]->node, 0, bw);
+	wlr_scene_node_set_position(&c->border[3]->node, box->width - bw, bw);
+}
+
 void
 pointerfocus(Client *c, struct wlr_surface *surface, double sx, double sy,
 		uint32_t time)
@@ -2528,6 +2894,15 @@ pointerfocus(Client *c, struct wlr_surface *surface, double sx, double sy,
 	wlr_seat_pointer_notify_motion(seat, time, sx, sy);
 }
 
+struct wlr_box
+popbox(const struct wlr_box *geom)
+{
+	int w = (int)round(geom->width * popin), h = (int)round(geom->height * popin);
+
+	return (struct wlr_box){geom->x + (geom->width - w) / 2,
+			geom->y + (geom->height - h) / 2, w, h};
+}
+
 void
 powermgrsetmode(struct wl_listener *listener, void *data)
 {
@@ -2546,6 +2921,24 @@ powermgrsetmode(struct wl_listener *listener, void *data)
 	updatemons(NULL, NULL);
 }
 
+/* 0 to 1 */
+double
+progress(const Curve *a, int64_t start)
+{
+	double x, t = 0.5, step = 0.25;
+	int i;
+
+	if (!start || !a->ms || (x = (nowns() - start) / (a->ms * 1e6)) >= 1)
+		return 1;
+	if (x <= 0)
+		return 0;
+	/* bisect for the t that gives x */
+	for (i = 0; i < 16; i++, step /= 2)
+		t += 3 * (1 - t) * (1 - t) * t * a->x1 + 3 * (1 - t) * t * t * a->x2 + t * t * t < x
+				? step : -step;
+	return 3 * (1 - t) * (1 - t) * t * a->y1 + 3 * (1 - t) * t * t * a->y2 + t * t * t;
+}
+
 void
 quit(const Arg *arg)
 {
@@ -2561,15 +2954,29 @@ rendermon(struct wl_listener *listener, void *data)
 	Client *c;
 	struct wlr_output_state pending = {0};
 	struct timespec now;
+	int i, animating, moving = 0;
 
 	/* Render if no XDG clients have an outstanding resize and are visible on
-	 * this monitor. */
+	 * this monitor, unless something moves. */
+	wl_list_for_each(c, &clients, link)
+		moving |= (c->anim.start || c->fadestart || c->borderstart) && VISIBLEON(c, m);
+	wl_list_for_each(c, &closing, link)
+		moving |= c->mon == m;
 	wl_list_for_each(c, &clients, link) {
-		if (c->resize && !c->isfloating && client_is_rendered_on_mon(c, m) && !client_is_stopped(c))
+		if (!moving && c->resize && !c->isfloating
+				&& client_is_rendered_on_mon(c, m) && !client_is_stopped(c))
 			goto skip;
 	}
 
+	animating = animapply(m);
+	/* every frame: wlroots resets the opacity on each surface commit */
+	for (i = LyrBottom; i < LyrBlock; i++)
+		wlr_scene_node_for_each_buffer(&layers[i]->node, setlook, NULL);
 	wlr_scene_output_commit(m->scene_output, NULL);
+	if (animating) {
+		animrestore(m);
+		wlr_output_schedule_frame(m->wlr_output);
+	}
 
 skip:
 	/* Let clients know a frame has been rendered */
@@ -2611,7 +3018,7 @@ void
 resize(Client *c, struct wlr_box geo, int interact)
 {
 	struct wlr_box *bbox;
-	struct wlr_box clip;
+	struct wlr_box cur, old = c->geom;
 
 	if (!c->mon || !client_surface(c)->mapped)
 		return;
@@ -2622,22 +3029,26 @@ resize(Client *c, struct wlr_box geo, int interact)
 	c->geom = geo;
 	applybounds(c, bbox);
 
+	if (!wlr_box_equal(&old, &c->geom)) {
+		if (interact || c->washidden || c->isfullscreen || !VISIBLEON(c, c->mon)) {
+			c->anim.start = 0;
+		} else if (c->fadestart > nowns()) {
+			animpop(c); /* not shown yet */
+		} else {
+			/* start from what is on screen now, mid animation or not */
+			animbox(c, &old, &cur);
+			c->anim = (Anim){.curve = &anim_move, .from = cur, .start = nowns()};
+		}
+	}
+
 	/* Update scene-graph, including borders */
-	wlr_scene_node_set_position(&c->scene->node, c->geom.x, c->geom.y);
+	placeclient(c, &c->geom);
 	wlr_scene_node_set_position(&c->scene_surface->node, c->bw, c->bw);
-	wlr_scene_rect_set_size(c->border[0], c->geom.width, c->bw);
-	wlr_scene_rect_set_size(c->border[1], c->geom.width, c->bw);
-	wlr_scene_rect_set_size(c->border[2], c->bw, c->geom.height - 2 * c->bw);
-	wlr_scene_rect_set_size(c->border[3], c->bw, c->geom.height - 2 * c->bw);
-	wlr_scene_node_set_position(&c->border[1]->node, 0, c->geom.height - c->bw);
-	wlr_scene_node_set_position(&c->border[2]->node, 0, c->bw);
-	wlr_scene_node_set_position(&c->border[3]->node, c->geom.width - c->bw, c->bw);
 
 	/* this is a no-op if size hasn't changed */
 	c->resize = client_set_size(c, c->geom.width - 2 * c->bw,
 			c->geom.height - 2 * c->bw);
-	client_get_clip(c, &clip);
-	wlr_scene_subsurface_tree_set_clip(&c->scene_surface->node, &clip);
+	clipclient(c, c->geom.width, c->geom.height);
 }
 
 void
@@ -2691,6 +3102,23 @@ run(char *startup_cmd)
 	 * loop configuration to listen to libinput events, DRM events, generate
 	 * frame events at the refresh rate, and so on. */
 	wl_display_run(dpy);
+}
+
+void
+setborder(Client *c, const float color[static 4])
+{
+	double p = progress(&anim_border, c->borderstart);
+	int i;
+
+	if (!memcmp(c->bto, color, sizeof(c->bto)))
+		return;
+	for (i = 0; i < 4; i++) {
+		c->bfrom[i] += (float)((c->bto[i] - c->bfrom[i]) * p);
+		c->bto[i] = color[i];
+	}
+	c->borderstart = nowns();
+	if (c->mon)
+		wlr_output_schedule_frame(c->mon->wlr_output);
 }
 
 void
@@ -2761,6 +3189,7 @@ setfullscreen(Client *c, int fullscreen)
 		 * client positions are set by the user and cannot be recalculated */
 		resize(c, c->prev, 0);
 	}
+	c->anim.start = 0;
 	arrange(c->mon);
 	drawbars();
 }
@@ -2780,6 +3209,41 @@ setlayout(const Arg *arg)
 }
 
 /* arg > 1.0 will set mfact absolutely */
+void
+setlook(struct wlr_scene_buffer *buffer, int sx, int sy, void *data)
+{
+	struct wlr_scene_surface *s = wlr_scene_surface_try_from_buffer(buffer);
+	Client *c = NULL;
+	LayerSurface *l = NULL;
+	float alpha = opacity, fade;
+	int popup;
+	size_t i;
+
+	if (!s || toplevel_from_wlr_surface(s->surface, &c, &l) < 0)
+		return;
+	/* blur has no opacity, so it only comes in once the fade is over */
+	fade = (float)progress(&anim_fadein, l ? l->fadestart : c->fadestart);
+	if (l) {
+		/* layer surfaces paint their own alpha */
+		for (i = 0; i < LENGTH(noblur); i++)
+			if (l->layer_surface->namespace && !strcmp(l->layer_surface->namespace, noblur[i]))
+				return;
+		wlr_scene_buffer_set_opacity(buffer, fade);
+		wlr_scene_buffer_set_backdrop_blur(buffer, fade >= 1);
+		return;
+	}
+
+	popup = wlr_xdg_popup_try_from_wlr_surface(wlr_surface_get_root_surface(s->surface)) != NULL;
+	for (i = 0; i < LENGTH(ownalpha); i++)
+		if (!strcmp(client_get_appid(c), ownalpha[i]))
+			alpha = 1;
+	wlr_scene_buffer_set_opacity(buffer, (c->isfullscreen ? 1 : alpha) * fade);
+	wlr_scene_buffer_set_backdrop_blur(buffer, fade >= 1);
+	/* tiled windows only cover the wallpaper: reuse its cached blur */
+	wlr_scene_buffer_set_backdrop_blur_optimized(buffer,
+			!popup && !c->isfloating && !client_is_unmanaged(c));
+}
+
 void
 setmfact(const Arg *arg)
 {
@@ -2822,6 +3286,7 @@ setmon(Client *c, Monitor *m, uint32_t newtags)
 		return;
 	c->mon = m;
 	c->prev = c->geom;
+	c->anim.start = 0;
 
 	/* Scene graph sends surface leave/enter events on move and resize */
 	if (oldmon)
@@ -3071,6 +3536,7 @@ setup(void)
 	/* Initialize the scene graph used to lay out windows */
 	scene = wlr_scene_create();
 	root_bg = wlr_scene_rect_create(&scene->tree, 0, 0, rootcolor);
+	wlr_scene_set_blur_data(scene, blur_passes, blur_radius, 0.02f, 0.9f, 0.9f, 1.2f);
 	for (i = 0; i < NUM_LAYERS; i++)
 		layers[i] = wlr_scene_tree_create(&scene->tree);
 	drag_icon = wlr_scene_tree_create(&scene->tree);
@@ -3080,7 +3546,7 @@ setup(void)
 	 * can also specify a renderer using the WLR_RENDERER env var.
 	 * The renderer is responsible for defining the various pixel formats it
 	 * supports for shared memory, this configures that for clients. */
-	if (!(drw = wlr_renderer_autocreate(backend)))
+	if (!(drw = fx_renderer_create(backend)))
 		die("couldn't create renderer");
 	wl_signal_add(&drw->events.lost, &gpu_reset);
 
@@ -3156,6 +3622,7 @@ setup(void)
 	 * https://drewdevault.com/2018/07/29/Wayland-shells.html
 	 */
 	wl_list_init(&clients);
+	wl_list_init(&closing);
 	wl_list_init(&fstack);
 
 	xdg_shell = wlr_xdg_shell_create(dpy, 6);
@@ -3631,6 +4098,9 @@ unmaplayersurfacenotify(struct wl_listener *listener, void *data)
 {
 	LayerSurface *l = wl_container_of(listener, l, unmap);
 
+	if (l->mapped && l->mon && layeranimated(l))
+		animclose(l->mon, l->scene, &(struct wlr_box){l->scene->node.x, l->scene->node.y,
+				l->layer_surface->surface->current.width, l->layer_surface->surface->current.height}, NULL);
 	l->mapped = 0;
 	wlr_scene_node_set_enabled(&l->scene->node, 0);
 	if (l == exclusive_focus)
@@ -3658,6 +4128,8 @@ unmapnotify(struct wl_listener *listener, void *data)
 			focusclient(focustop(selmon), 1);
 		}
 	} else {
+		if (VISIBLEON(c, c->mon))
+			animclose(c->mon, c->scene_surface, &c->geom, c);
 		wl_list_remove(&c->link);
 		setmon(c, NULL, 0);
 		wl_list_remove(&c->flink);
@@ -3726,6 +4198,8 @@ updatemons(struct wl_listener *listener, void *data)
 
 		wlr_scene_node_set_position(&m->fullscreen_bg->node, m->m.x, m->m.y);
 		wlr_scene_rect_set_size(m->fullscreen_bg, m->m.width, m->m.height);
+		wlr_scene_node_set_position(&m->blur->node, m->m.x, m->m.y);
+		wlr_scene_optimized_blur_set_size(m->blur, m->m.width, m->m.height);
 
 		if (m->lock_surface && m->lock_surface->surface->data) {
 			struct wlr_scene_tree *scene_tree = m->lock_surface->surface->data;
@@ -3840,7 +4314,7 @@ urgent(struct wl_listener *listener, void *data)
 	drawbars();
 
 	if (client_surface(c)->mapped)
-		client_set_border_color(c, (float[])COLOR(colors[SchemeUrg][ColBorder]));
+		setborder(c, (float[])COLOR(colors[SchemeUrg][ColBorder]));
 }
 
 void
@@ -4066,7 +4540,7 @@ sethints(struct wl_listener *listener, void *data)
 	drawbars();
 
 	if (c->isurgent && surface && surface->mapped)
-		client_set_border_color(c, (float[])COLOR(colors[SchemeUrg][ColBorder]));
+		setborder(c, (float[])COLOR(colors[SchemeUrg][ColBorder]));
 }
 
 void

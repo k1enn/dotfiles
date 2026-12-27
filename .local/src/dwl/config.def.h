@@ -9,8 +9,22 @@ static const int warpcursor                = 1;  /* warp pointer to window focus
 static const int bypass_surface_visibility = 0;  /* 1 means idle inhibitors will disable idle tracking even if it's surface isn't visible  */
 static const int smartgaps                 = 0;  /* 1 means no outer gap when there is only one window */
 static int gaps                            = 1;  /* 1 means gaps between windows are added */
-static const unsigned int gappx            = 10;  /* gap pixel between windows */
+static const unsigned int gappx            = 16;  /* gap pixel between windows */
 static const unsigned int borderpx         = 2;  /* border pixel of windows */
+static const int blur_passes               = 4;  /* 0 = no blur behind translucent windows */
+static const int blur_radius               = 8;
+static const float opacity                 = 0.90f;  /* app windows, fullscreen stays opaque */
+static const char *ownalpha[]              = { "foot" };  /* app_ids that paint their own alpha */
+static const char *noblur[]                = { "selection" };  /* layer namespaces, slurp must show what is below */
+/* animations, values from omarchy: ms (0 = off), bezier */
+static const Curve anim_open               = { 328, 0.23, 1, 0.32, 1 };
+static const Curve anim_move               = { 303, 0.23, 1, 0.32, 1 };
+static const Curve anim_close              = { 119, 0, 0, 1, 1 };
+static const Curve anim_fadein             = { 138, 0.5, 0.5, 0.75, 1 };
+static const Curve anim_fadeout            = { 117, 0.5, 0.5, 0.75, 1 };
+static const Curve anim_border             = { 431, 0.23, 1, 0.32, 1 };
+static const double popin                  = 0.87;  /* size a window opens from and closes to */
+static const char *noanim[]                = { "selection", "walker", "launcher" };  /* layer namespaces, launcher is fuzzel */
 static const int showbar                   = 1; /* 0 means no bar */
 static const int topbar                    = 1; /* 0 means bottom bar */
 static const char *fonts[]                 = {"GeistMono Nerd Font Mono:style=SemiBold:size=13"};
@@ -19,7 +33,7 @@ static const float rootcolor[]             = COLOR(0x191724ff);
 static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
 static uint32_t colors[][3]                = {
 	/*               fg          bg          border    */
-	[SchemeNorm] = { 0xe0def4ff, 0x191724ff, 0x403d52ff },
+	[SchemeNorm] = { 0xe0def4ff, 0x191724b3, 0x403d52ff },
 	[SchemeSel]  = { 0x191724ff, 0xebbcbaff, 0xebbcbaff },
 	[SchemeUrg]  = { 0,          0,          0xeb6f92ff },
 };
