@@ -42,7 +42,7 @@
 | Editor | [Neovim](https://neovim.io) ([LazyVim](https://www.lazyvim.org)) |
 | Launcher | [walker](https://github.com/abenz1267/walker) + [elephant](https://github.com/abenz1267/elephant), [fuzzel](https://codeberg.org/dnkl/fuzzel) for menus |
 | Notifications | [swaync](https://github.com/ErikReider/SwayNotificationCenter) |
-| Lock | [swaylock](https://github.com/swaywm/swaylock) |
+| Lock | [hyprlock](https://github.com/hyprwm/hyprlock) |
 | Wallpaper | [swaybg](https://github.com/swaywm/swaybg) |
 | Font | [Geist Mono](https://vercel.com/font) |
 | Theme | [Rosé Pine](https://rosepinetheme.com) |
@@ -68,7 +68,7 @@ make -C .local/src/dwl install
 ## Layout
 
 ```
-.config/      app configs (fish, foot, nvim, walker, swaync, swaylock, fuzzel)
+.config/      app configs (fish, foot, nvim, walker, swaync, hypr, fuzzel)
 .local/bin/   scripts (status bar, menus, screenshots)
 .local/src/   dwl source with patches
 etc/          system files (udev, ananicy, scx_loader)

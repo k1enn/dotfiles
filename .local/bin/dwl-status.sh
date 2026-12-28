@@ -105,11 +105,11 @@ caf() {
 # Toggle auto lock. Single owner of the swayidle cmd (autostart calls this too).
 idle_toggle() {
 	pkill -x swayidle && return
-	# Idle: lock at 5min, screen off 30s later, lock before sleep (deps: swayidle, swaylock, wlopm)
+	# Idle: lock at 5min, screen off 30s later, lock before sleep (deps: swayidle, hyprlock, wlopm)
 	swayidle -w \
-		timeout 300 'swaylock -f' \
+		timeout 300 dwl-lock.sh \
 		timeout 330 'wlopm --off "*"' resume 'wlopm --on "*"' \
-		before-sleep 'swaylock -f' >/dev/null 2>&1 &
+		before-sleep 'dwl-lock.sh --no-fade-in' >/dev/null 2>&1 &
 }
 
 clk() {
@@ -235,6 +235,7 @@ if [ "$1" = click ]; then
 fi
 
 [ "$1" = once ] && { fetch; build; exit 0; }
+[ "$1" = bat ] && { bat; exit 0; }  # lock screen label (hyprlock.conf)
 
 # Signal-driven refresh: USR1 forces an immediate rebuild so volume keypresses
 # update the bar instantly instead of waiting out the 2s poll. `sleep & wait`

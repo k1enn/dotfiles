@@ -146,6 +146,7 @@ hdparm
 htop
 hwdetect
 hwinfo
+hyprlock
 imv
 inetutils
 iptables
@@ -278,7 +279,6 @@ supergfxctl
 sushi
 swaybg
 swayidle
-swaylock
 sysfsutils
 tailscale
 tecla
