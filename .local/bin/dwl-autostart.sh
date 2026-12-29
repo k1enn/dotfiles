@@ -1,6 +1,9 @@
 #!/bin/sh
 # Runs once dwl is up (via `dwl -s`). WAYLAND_DISPLAY is available here.
 
+# Wallpaper: first, so the slower services below don't delay it
+swaybg -i "$HOME/Pictures/wallpapers/rose-pine-snow-night-moon.png" -m fill &
+
 # Export wayland env to the user D-Bus + systemd --user so portals (screencast) work
 dbus-update-activation-environment --systemd \
   WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP 2>/dev/null
@@ -49,7 +52,10 @@ pkill -f dwl-power-watch.sh; dwl-power-watch.sh &
 
 # Notifications
 # restart, not start-if-missing: a swaync from the previous dwl session hangs on the dead compositor
-systemctl --user restart swaync.service
+# reset-failed: it crash-loops into the start limit when the old compositor exits, and restart is then refused
+# --no-block: it takes ~1s to start and nothing below needs it
+systemctl --user reset-failed swaync.service 2>/dev/null
+systemctl --user --no-block restart swaync.service
 
 # Clipboard history (text + images) -> cliphist store; pick with MODKEY+v (see config.h)
 wl-paste --type text --watch cliphist store &
@@ -62,9 +68,6 @@ wl-paste --type image --watch sh -c 'cat >/dev/null; notify-send -a clipboard -t
 # Launcher: elephant backend + walker service (fast open on MODKEY+space)
 pkill -x elephant; elephant &
 pkill -x walker; walker --gapplication-service &
-
-# Wallpaper
-swaybg -i "$HOME/Pictures/wallpapers/rose-pine-snow-night-moon.png" -m fill &
 
 # Keyboard RGB: Rosé Pine rose (dep: asusctl)
 command -v asusctl >/dev/null && asusctl aura effect static -c ebbcba &

@@ -339,6 +339,7 @@ static void createkeyboard(struct wlr_keyboard *keyboard);
 static KeyboardGroup *createkeyboardgroup(void);
 static void createlayersurface(struct wl_listener *listener, void *data);
 static void createlocksurface(struct wl_listener *listener, void *data);
+static struct wlr_output_mode *startmode(struct wlr_output *output);
 static void createmon(struct wl_listener *listener, void *data);
 static void createnotify(struct wl_listener *listener, void *data);
 static void createpointer(struct wlr_pointer *pointer);
@@ -1611,6 +1612,31 @@ createlocksurface(struct wl_listener *listener, void *data)
 		client_notify_enter(lock_surface->surface, wlr_seat_get_keyboard(seat));
 }
 
+/* Mode for a new output: the preferred one, but on AC the laptop panel starts at
+ * its highest refresh rate. dwl-power-watch.sh wants that rate on AC anyway, and
+ * switching to it after login blanks the screen. */
+struct wlr_output_mode *
+startmode(struct wlr_output *output)
+{
+	struct wlr_output_mode *mode, *best = wlr_output_preferred_mode(output);
+	FILE *f;
+	int ac = 0;
+
+	if (!best || strncmp(output->name, "eDP", 3))
+		return best;
+	if ((f = fopen("/sys/class/power_supply/ACAD/online", "r"))) {
+		ac = fgetc(f) == '1';
+		fclose(f);
+	}
+	if (!ac)
+		return best;
+	wl_list_for_each(mode, &output->modes, link)
+		if (mode->width == best->width && mode->height == best->height
+				&& mode->refresh > best->refresh)
+			best = mode;
+	return best;
+}
+
 void
 createmon(struct wl_listener *listener, void *data)
 {
@@ -1652,10 +1678,8 @@ createmon(struct wl_listener *listener, void *data)
 	}
 
 	/* The mode is a tuple of (width, height, refresh rate), and each
-	 * monitor supports only a specific set of modes. We just pick the
-	 * monitor's preferred mode; a more sophisticated compositor would let
-	 * the user configure it. */
-	wlr_output_state_set_mode(&state, wlr_output_preferred_mode(wlr_output));
+	 * monitor supports only a specific set of modes. */
+	wlr_output_state_set_mode(&state, startmode(wlr_output));
 
 	/* Set up event listeners */
 	LISTEN(&wlr_output->events.frame, &m->frame, rendermon);
