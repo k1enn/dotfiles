@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bar drawer behavior via the script's CLI (hover <sig>, once), with a fake HOME.
+# Bar behavior via the script's CLI (once, click, live feed), with a fake HOME.
 # Run: sh tests/dwl-status.test.sh
 S="$(dirname "$0")/../.local/bin/dwl-status.sh"
 HOME=$(mktemp -d); export HOME; mkdir -p "$HOME/.cache"
@@ -10,30 +10,13 @@ has() { sh "$S" once | grep -q "$(printf "\\$(printf '%03o' "$1")")"; }
 ok()  { if "$@"; then echo "ok   $T"; else echo "FAIL $T"; fail=1; fi; }
 not() { ! "$@"; }
 
-T="collapsed by default: network hidden";  ok not has 2
-T="collapsed by default: clock shown";     ok has 6
-
-sh "$S" hover 9
-T="hover toggle: network shown";           ok has 2
-
-sh "$S" hover 3
-T="hover a drawer block: stays open";      ok has 2
-
-sh "$S" hover 6
-T="hover outside drawer: collapses";       ok not has 2
-
-sh "$S" hover 9; sh "$S" hover 0
-T="pointer leaves status: collapses";      ok not has 2
+T="network always shown";                  ok has 2
+T="clock shown";                           ok has 6
 
 # tray: dwl-tray writes one "service path" line per registered item
 mkdir -p "$HOME/.cache/dwl-tray"
 printf ':1.42 /StatusNotifierItem\n:1.43 /org/ayatana/NotificationItem/x\n' > "$HOME/.cache/dwl-tray/items"
-sh "$S" hover 0
-T="tray hidden while collapsed";           ok not has 12
-sh "$S" hover 9
-T="tray item per line when open";          ok has 12
-sh "$S" hover 12
-T="hover a tray item: stays open";         ok has 12
+T="tray item per line";                    ok has 12
 
 # clicks: fake busctl / dwl-tray on PATH log their args
 mkdir -p "$HOME/bin"
@@ -45,8 +28,8 @@ T="left click tray item: Activate";        ok called "busctl --user call :1.43 /
 sh "$S" click 11 3
 T="right click tray item: menu";           ok called "dwl-tray menu :1.42 /StatusNotifierItem"
 
-# live feed loop (what dwl reads): fake slow iw, fake pamixer volume from a file
-printf '#!/bin/sh\nsleep "$(cat "$HOME/iw_delay" 2>/dev/null || echo 0)"; echo "	SSID: testnet"\n' > "$HOME/bin/iw"
+# live feed loop (what dwl reads): fake iw, fake pamixer volume from a file
+printf '#!/bin/sh\necho "	SSID: testnet"\n' > "$HOME/bin/iw"
 cat > "$HOME/bin/pamixer" <<'EOF'
 #!/bin/sh
 case $1 in
@@ -56,18 +39,16 @@ case $1 in
 esac
 EOF
 chmod +x "$HOME/bin/iw" "$HOME/bin/pamixer"
-echo 30 > "$HOME/vol"; echo 1 > "$HOME/iw_delay"; : > "$HOME/.cache/dwl-drawer"
+echo 30 > "$HOME/vol"
 sh "$S" > "$HOME/feed" & L=$!
 trap 'kill $L 2>/dev/null; rm -rf "$HOME"' EXIT
 until [ -s "$HOME/feed" ]; do sleep 0.1; done
 last() { tail -n1 "$HOME/feed" | grep -qF "$1"; }
 
-sh "$S" hover 9; sleep 0.5
-T="drawer opens within 0.5s (slow iw)";    ok last "$(printf "\002")"
-
-echo 0 > "$HOME/iw_delay"; sleep 1  # let the slow fetch from the open finish
 echo 70 > "$HOME/vol"
 sh "$S" click 3 1; sleep 0.5
-T="click refreshes volume within 0.5s";    ok last "70%"
+T="click refreshes volume within 0.5s";    ok last " 70"
+
+T="unknown command starts no feed";       timeout 2 sh "$S" hover 9; ok [ $? = 2 ]
 
 exit $fail

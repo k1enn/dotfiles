@@ -32,7 +32,7 @@ pgrep -f polkit-gnome-authentication-agent-1 >/dev/null ||
 # Scale 1 (sharp text) -> enlarge GTK fonts 1.25x
 gsettings set org.gnome.desktop.interface text-scaling-factor 1.25
 
-# Tray host for the bar drawer (dwl-tray). Before fcitx5/apps so they find the watcher.
+# Tray host for the bar (dwl-tray). Before fcitx5/apps so they find the watcher.
 # restart: a watcher from the previous session would keep the bus name
 pkill -f 'python3 .*dwl-tray$'; dwl-tray &
 

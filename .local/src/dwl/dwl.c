@@ -426,7 +426,6 @@ static void startdrag(struct wl_listener *listener, void *data);
 static int statusat(double cx);
 static int statusw(Monitor *m, char *s);
 static void statuscmd(const Arg *arg);
-static void statusrun(const char *action, int sig, int btn);
 static int statusin(int fd, unsigned int mask, void *data);
 static int keyfifoin(int fd, unsigned int mask, void *data);
 static void tag(const Arg *arg);
@@ -525,10 +524,11 @@ static Monitor *selmon;
 static char stext[256];     /* clean status text, drawn in the bar */
 static char rawstext[256];  /* raw status w/ per-block signal bytes, for click routing */
 static int statussig;       /* signal of the status block last clicked (0 = none) */
-static int hoversig;        /* signal of the status block under the pointer (0 = none) */
 static struct wl_event_source *status_event_source;
 /* status byte \037 = draw the next dwl-tray icon here (~/.cache/dwl-tray/<n>) */
 #define TRAYMARK '\037'
+#define TRAYICON(mon)           ((mon)->drw->font->height * 3 / 4) /* icon size, close to the text glyphs */
+#define TRAYSLOT(mon)           (TRAYICON(mon) + 8) /* icon plus gap */
 static pixman_image_t *trayicon[20];
 static char keyfifo[256];
 
@@ -2079,7 +2079,7 @@ drawbar(Monitor *m)
 	if (m == selmon) { /* status is only drawn on selected monitor */
 		char *s = stext, *e;
 		pixman_transform_t t;
-		int sw, n = 0, is = m->b.height - 4; /* icon in a bar height slot, 2px margin */
+		int sw, n = 0, is = TRAYICON(m);
 		drwl_setscheme(m->drw, colors[SchemeNorm]);
 		tw = statusw(m, stext) + 2; /* 2px right padding */
 		drwl_rect(m->drw, x = m->b.width - tw, 0, tw, m->b.height, 1, 1);
@@ -2099,9 +2099,9 @@ drawbar(Monitor *m)
 				pixman_image_set_transform(trayicon[n], &t);
 				pixman_image_set_filter(trayicon[n], PIXMAN_FILTER_BILINEAR, NULL, 0);
 				pixman_image_composite32(PIXMAN_OP_OVER, trayicon[n], NULL, m->drw->image,
-					0, 0, 0, 0, x + 2, 2, is, is);
+					0, 0, 0, 0, x + (TRAYSLOT(m) - is) / 2, (m->b.height - is) / 2, is, is);
 			}
-			x += m->b.height;
+			x += TRAYSLOT(m);
 			n++;
 		}
 	}
@@ -2744,18 +2744,6 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
 	 * off of a client or over its border. */
 	if (!surface && !seat->drag)
 		wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
-
-	/* status drawer: tell the feed when the hovered block changes (0 = left) */
-	{
-		struct wlr_scene_node *node;
-		struct wlr_scene_buffer *buffer;
-		int hs = 0;
-		if (!locked && selmon && (node = wlr_scene_node_at(&layers[LyrBottom]->node, cursor->x, cursor->y, NULL, NULL)) &&
-				(buffer = wlr_scene_buffer_from_node(node)) && buffer == selmon->scene_buffer)
-			hs = statusat((cursor->x - selmon->m.x) * selmon->wlr_output->scale);
-		if (hs != hoversig)
-			statusrun("hover", hoversig = hs, 0);
-	}
 
 	pointerfocus(c, surface, sx, sy, time);
 }
@@ -3995,7 +3983,7 @@ statusat(double cx)
 			if (x >= cx)
 				break;
 			if (sc == TRAYMARK) { /* icon slot belongs to the block before it */
-				if ((x += selmon->b.height) >= cx)
+				if ((x += TRAYSLOT(selmon)) >= cx)
 					break;
 				continue;
 			}
@@ -4014,7 +4002,7 @@ statusw(Monitor *m, char *s)
 
 	for (; (e = strchr(s, TRAYMARK)); s = e + 1) {
 		*e = '\0';
-		w += drwl_font_getwidth(m->drw, s) + m->b.height;
+		w += drwl_font_getwidth(m->drw, s) + TRAYSLOT(m);
 		*e = TRAYMARK;
 	}
 	return w + drwl_font_getwidth(m->drw, s);
@@ -4023,23 +4011,18 @@ statusw(Monitor *m, char *s)
 void
 statuscmd(const Arg *arg)
 {
-	if (statussig)
-		statusrun("click", statussig, arg->i);
-}
-
-void
-statusrun(const char *action, int sig, int btn)
-{
 	char s[4], b[4];
 
-	snprintf(s, sizeof s, "%d", sig);
-	snprintf(b, sizeof b, "%d", btn);
+	if (!statussig)
+		return;
+	snprintf(s, sizeof s, "%d", statussig);
+	snprintf(b, sizeof b, "%d", arg->i);
 	if (fork() == 0) {
 		close(STDIN_FILENO);
 		open("/dev/null", O_RDWR);
 		dup2(STDERR_FILENO, STDOUT_FILENO);
 		setsid();
-		execlp("dwl-status.sh", "dwl-status.sh", action, s, b, (char *)NULL);
+		execlp("dwl-status.sh", "dwl-status.sh", "click", s, b, (char *)NULL);
 		die("dwl: execlp dwl-status.sh failed:");
 	}
 }
